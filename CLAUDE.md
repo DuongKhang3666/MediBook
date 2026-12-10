@@ -88,4 +88,14 @@ pnpm --filter web test:e2e
   - Env tách theo app: `apps/api/.env.example`, `apps/web/.env.example` (không có `.env.example` ở root như mục 4).
   - `output: 'standalone'` của Next chỉ bật khi `NEXT_OUTPUT=standalone` (Dockerfile), vì Windows không tạo được symlink.
   - Trên máy này `pnpm` chưa có trong PATH: dùng `corepack pnpm …` hoặc `corepack enable`.
-- [ ] Phase 1: Auth & RBAC
+- [x] Phase 1: Auth & RBAC (2026-12-11)
+  - API: `modules/auth` (register, login, google, refresh rotation + phát hiện reuse theo family, logout), `modules/users` (`GET/PATCH /users/me`, `PATCH /users/me/password`). `JwtAuthGuard` (global, đọc lại user từ DB để áp `tokenVersion`/`isActive`/role) → `RolesGuard`; decorator `@Public`, `@Roles`, `@CurrentUser`.
+  - Refresh cookie `mb_rt` (`httpOnly; SameSite=Lax; Path=/api/v1/auth`, `Secure` khi production). `/auth/refresh` và `/auth/logout` kiểm tra `Origin`. Logout là `@Public`, xác thực bằng chính cookie và revoke cả family của thiết bị.
+  - Liên kết Google vào tài khoản LOCAL **chưa xác thực email** sẽ xoá `passwordHash`, tăng `tokenVersion` và revoke mọi refresh token (chống chiếm trước tài khoản).
+  - Rate limit tự viết bằng Redis (`common/rate-limit`): login 5/phút/(IP+email), register 3/phút/IP, đổi mật khẩu 5/phút/user. Biến mới `TRUST_PROXY`: khi deploy phải đặt đúng số hop proxy.
+  - Mã lỗi mới trong shared: `EMAIL_ALREADY_EXISTS`, `ACCOUNT_DISABLED`, `INVALID_GOOGLE_TOKEN`.
+  - Web: `lib/api-client.ts` (token trong bộ nhớ, refresh single-flight + Web Lock giữa các tab), `AuthProvider` dùng TanStack Query, trang `/login` `/register`, `RoleGate` + layout cho `/me`, `/doctor`, `/admin`.
+  - `@nestjs/jwt` ghim ở v11 vì v12 chỉ có ESM, Jest không nạp được.
+  - CI integration chạy thêm `prisma db seed`, vì e2e đăng nhập bằng tài khoản seed.
+  - Chưa làm: verify-email, forgot/reset password, accept-invite (cần queue email, để Phase 5); rate limit mặc định 100/phút/IP và pino redact (mục 14); trang `/me/appointments`, `/doctor/appointments`… mới có link điều hướng.
+- [ ] Phase 2: Danh mục & lịch làm việc

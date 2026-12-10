@@ -64,6 +64,7 @@ jobs:
       DATABASE_URL: postgresql://medibook:medibook@localhost:5432/medibook
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-secret-not-used-anywhere-else-0123
+      SEED_DEMO_PASSWORD: MediBook@123
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -74,6 +75,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@medibook/shared
       - run: pnpm --filter api exec prisma migrate deploy
+      # Auth e2e signs in with the seeded admin / doctor1 / patient1 accounts.
+      - run: pnpm --filter api exec prisma db seed
       - run: pnpm --filter api test:e2e
 
   docker:

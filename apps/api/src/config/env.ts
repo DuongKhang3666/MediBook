@@ -18,9 +18,14 @@ export const envSchema = z.object({
   BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(30),
   BOOKING_OPEN_DAYS: z.coerce.number().int().positive().default(30),
   RUN_WORKER_IN_API: z.stringbool().default(false),
+  // Express "trust proxy" value: which hops may set X-Forwarded-For (rate limits key on req.ip).
+  TRUST_PROXY: z.string().default('loopback'),
 
   JWT_ACCESS_SECRET: z.string().min(32),
-  JWT_ACCESS_TTL: z.string().default('15m'),
+  JWT_ACCESS_TTL: z
+    .string()
+    .regex(/^\d+[smhd]?$/, 'Use a duration like 900, 15m, 1h')
+    .default('15m'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   GOOGLE_CLIENT_ID: optional,
 

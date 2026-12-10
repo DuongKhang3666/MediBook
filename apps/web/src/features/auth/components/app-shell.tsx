@@ -1,0 +1,91 @@
+'use client';
+
+import type { Role } from '@medibook/shared';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { type ReactNode, useState } from 'react';
+import { useAuth } from '../auth-provider';
+import { ROLE_LABEL } from '../role-home';
+import { RoleGate } from './role-gate';
+
+export interface NavItem {
+  href: string;
+  label: string;
+}
+
+/** Signed-in layout shared by the patient, doctor and admin areas. */
+export function AppShell({
+  roles,
+  nav,
+  children,
+}: {
+  roles: readonly Role[];
+  nav: readonly NavItem[];
+  children: ReactNode;
+}) {
+  return (
+    <RoleGate roles={roles}>
+      <div className="min-h-screen">
+        <ShellHeader nav={nav} />
+        <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
+      </div>
+    </RoleGate>
+  );
+}
+
+function ShellHeader({ nav }: { nav: readonly NavItem[] }) {
+  const { user, logout } = useAuth();
+  const pathname = usePathname();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    // RoleGate sends the now signed-out user to /login.
+    await logout().catch(() => setLoggingOut(false));
+  };
+
+  return (
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+        <Link href="/" className="font-bold text-brand-600">
+          MediBook
+        </Link>
+        <nav
+          aria-label="Điều hướng chính"
+          className="order-3 flex w-full gap-4 text-sm sm:order-none sm:w-auto"
+        >
+          {nav.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={
+                  active ? 'font-medium text-brand-700' : 'text-slate-600 hover:text-slate-900'
+                }
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="ml-auto flex items-center gap-3 text-sm">
+          {user ? (
+            <span className="hidden text-slate-600 sm:inline">
+              {user.fullName} · <span className="text-slate-400">{ROLE_LABEL[user.role]}</span>
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

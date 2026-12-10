@@ -28,12 +28,20 @@ export default function HomePage() {
         <p className="max-w-xl text-lg text-slate-600">
           Chọn bác sĩ, giữ khung giờ và thanh toán trong vài phút.
         </p>
-        <Link
-          href="/doctors"
-          className="inline-flex rounded-lg bg-brand-600 px-5 py-3 font-medium text-white transition hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-        >
-          Tìm bác sĩ
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/doctors"
+            className="inline-flex rounded-lg bg-brand-600 px-5 py-3 font-medium text-white transition hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+          >
+            Tìm bác sĩ
+          </Link>
+          <Link
+            href="/login"
+            className="inline-flex rounded-lg border border-slate-300 bg-white px-5 py-3 font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </section>
       <section className="grid gap-4 sm:grid-cols-3">
         {features.map((f) => (
