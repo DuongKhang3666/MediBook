@@ -21,7 +21,7 @@
     "@medibook/eslint-config": "workspace:*",
     "@medibook/tsconfig": "workspace:*",
     "@nestjs/cli": "^11.0.24",
-    "@nestjs/schematics": "^11.1.0",
+    "@nestjs/schematics": "^12.0.17",
     "@nestjs/testing": "^11.2.12",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
