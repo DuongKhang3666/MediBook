@@ -1,0 +1,334 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum SlotStatus {
+  AVAILABLE // còn trống (có thể đang bị hold trong Redis)
+  BOOKED    // đã có lịch CONFIRMED trở lên
+  BLOCKED   // bác sĩ nghỉ / admin khoá
+}
+
+enum AppointmentStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  NO_SHOW
+}
+
+enum PaymentProvider {
+  VNPAY
+  MOMO
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum NotificationType {
+  APPOINTMENT_CONFIRMED
+  APPOINTMENT_CANCELLED
+  APPOINTMENT_REMINDER
+  PAYMENT_SUCCEEDED
+  PAYMENT_REFUNDED
+  SCHEDULE_CHANGED
+  SYSTEM
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  passwordHash    String?   // null nếu chỉ đăng nhập Google
+  role            Role      @default(PATIENT)
+  fullName        String
+  phone           String?
+  avatarUrl       String?
+  emailVerifiedAt DateTime?
+  isActive        Boolean   @default(true)
+  tokenVersion    Int       @default(0) // tăng lên để vô hiệu toàn bộ phiên
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  oauthAccounts  OAuthAccount[]
+  refreshTokens  RefreshToken[]
+  patientProfile PatientProfile?
+  doctorProfile  DoctorProfile?
+  notifications  Notification[]
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String   // "google"
+  providerAccountId String   // Google "sub"
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique // SHA-256 của token, không lưu token gốc
+  familyId   String    // chuỗi rotation; phát hiện token cũ bị dùng lại → revoke cả family
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model PatientProfile {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  dateOfBirth      DateTime? @db.Date
+  gender           Gender?
+  address          String?
+  insuranceNumber  String?   // số thẻ BHYT
+  bloodType        String?
+  allergies        String?
+  emergencyContact String?
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  appointments   Appointment[]
+  medicalRecords MedicalRecord[]
+  reviews        Review[]
+}
+
+model Specialty {
+  id          String          @id @default(cuid())
+  name        String          @unique
+  slug        String          @unique
+  description String?
+  iconUrl     String?
+  isActive    Boolean         @default(true)
+  doctors     DoctorProfile[]
+}
+
+model DoctorProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  specialtyId         String
+  title               String   // "ThS. BS", "BS CKI", ...
+  bio                 String?
+  yearsOfExperience   Int      @default(0)
+  consultationFee     Int      // VND
+  slotDurationMin     Int      @default(30)
+  isAcceptingBookings Boolean  @default(true)
+  ratingAvg           Float    @default(0)
+  ratingCount         Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty    Specialty           @relation(fields: [specialtyId], references: [id])
+  schedules    WeeklySchedule[]
+  exceptions   ScheduleException[]
+  slots        Slot[]
+  appointments Appointment[]
+  reviews      Review[]
+
+  @@index([specialtyId])
+}
+
+model WeeklySchedule {
+  id        String        @id @default(cuid())
+  doctorId  String
+  dayOfWeek Int           // 0 = CN ... 6 = T7 (theo giờ phòng khám)
+  startTime String        // "08:00" giờ địa phương
+  endTime   String        // "11:30"
+  isActive  Boolean       @default(true)
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, dayOfWeek])
+}
+
+model ScheduleException {
+  id        String        @id @default(cuid())
+  doctorId  String
+  date      DateTime      @db.Date
+  startTime String?       // null = nghỉ cả ngày
+  endTime   String?
+  reason    String?
+  createdAt DateTime      @default(now())
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, date])
+}
+
+model Slot {
+  id        String     @id @default(cuid())
+  doctorId  String
+  startAt   DateTime   @db.Timestamptz(3)
+  endAt     DateTime   @db.Timestamptz(3)
+  status    SlotStatus @default(AVAILABLE)
+  version   Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@unique([doctorId, startAt])
+  @@index([doctorId, status, startAt])
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  code           String            @unique
+  patientId      String
+  doctorId       String
+  slotId         String
+  status         AppointmentStatus @default(PENDING_PAYMENT)
+  reason         String?           // lý do khám / triệu chứng
+  priceAtBooking Int               // VND
+  holdExpiresAt  DateTime?
+  confirmedAt    DateTime?
+  checkedInAt    DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  cancelledById  String?
+  cancelReason   String?
+  doctorNotes    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  patient        PatientProfile  @relation(fields: [patientId], references: [id])
+  doctor         DoctorProfile   @relation(fields: [doctorId], references: [id])
+  slot           Slot            @relation(fields: [slotId], references: [id])
+  payments       Payment[]
+  review         Review?
+  medicalRecords MedicalRecord[]
+
+  @@index([patientId, status])
+  @@index([doctorId, status])
+  @@index([slotId])
+  @@index([status, holdExpiresAt])
+}
+
+model Payment {
+  id             String          @id @default(cuid())
+  appointmentId  String
+  provider       PaymentProvider
+  status         PaymentStatus   @default(PENDING)
+  amount         Int             // VND
+  currency       String          @default("VND")
+  txnRef         String          @unique // vnp_TxnRef / MoMo orderId / Stripe metadata
+  providerTxnId  String?         // vnp_TransactionNo / MoMo transId / payment_intent id
+  payUrl         String?
+  expiresAt      DateTime
+  paidAt         DateTime?
+  refundedAmount Int             @default(0)
+  failureReason  String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  appointment    Appointment     @relation(fields: [appointmentId], references: [id])
+
+  @@index([appointmentId])
+  @@index([status, createdAt])
+}
+
+model WebhookEvent {
+  id             String          @id @default(cuid())
+  provider       PaymentProvider
+  eventKey       String          // Stripe event.id, hoặc txnRef + mã kết quả với VNPay/MoMo
+  signatureValid Boolean
+  payload        Json
+  processedAt    DateTime?
+  error          String?
+  createdAt      DateTime        @default(now())
+
+  @@unique([provider, eventKey])
+}
+
+model MedicalRecord {
+  id            String          @id @default(cuid())
+  patientId     String
+  appointmentId String?
+  uploadedById  String
+  title         String
+  fileKey       String          // key trong bucket private
+  mimeType      String
+  sizeBytes     Int
+  createdAt     DateTime        @default(now())
+  patient       PatientProfile  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment   Appointment?    @relation(fields: [appointmentId], references: [id])
+
+  @@index([patientId])
+}
+
+model Review {
+  id            String         @id @default(cuid())
+  appointmentId String         @unique
+  patientId     String
+  doctorId      String
+  rating        Int            // 1..5
+  comment       String?
+  createdAt     DateTime       @default(now())
+  appointment   Appointment    @relation(fields: [appointmentId], references: [id])
+  patient       PatientProfile @relation(fields: [patientId], references: [id])
+  doctor        DoctorProfile  @relation(fields: [doctorId], references: [id])
+
+  @@index([doctorId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String   // "appointment.cancel", "payment.refund", "record.view"...
+  entity    String
+  entityId  String
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorId])
+}

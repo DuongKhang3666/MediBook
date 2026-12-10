@@ -1,0 +1,74 @@
+import { z } from 'zod';
+
+const optional = z
+  .string()
+  .optional()
+  .transform((v) => (v === '' ? undefined : v));
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  APP_URL: z.url(),
+  API_PUBLIC_URL: z.url(),
+  DATABASE_URL: z.string().startsWith('postgres'),
+  REDIS_URL: z.string().startsWith('redis'),
+  CLINIC_TIMEZONE: z.string().default('Asia/Ho_Chi_Minh'),
+  BOOKING_HOLD_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  BOOKING_HOLD_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(120),
+  BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(30),
+  BOOKING_OPEN_DAYS: z.coerce.number().int().positive().default(30),
+  RUN_WORKER_IN_API: z.stringbool().default(false),
+
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  GOOGLE_CLIENT_ID: optional,
+
+  VNPAY_TMN_CODE: optional,
+  VNPAY_HASH_SECRET: optional,
+  VNPAY_PAYMENT_URL: z.url().default('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html'),
+  VNPAY_API_URL: z.url().default('https://sandbox.vnpayment.vn/merchant_webapi/api/transaction'),
+  VNPAY_RETURN_URL: z.url().default('http://localhost:3000/booking/result'),
+
+  MOMO_PARTNER_CODE: optional,
+  MOMO_ACCESS_KEY: optional,
+  MOMO_SECRET_KEY: optional,
+  MOMO_ENDPOINT: z.url().default('https://test-payment.momo.vn'),
+  MOMO_REDIRECT_URL: z.url().default('http://localhost:3000/booking/result'),
+
+  STRIPE_SECRET_KEY: optional,
+  STRIPE_WEBHOOK_SECRET: optional,
+
+  CLOUDINARY_CLOUD_NAME: optional,
+  CLOUDINARY_API_KEY: optional,
+  CLOUDINARY_API_SECRET: optional,
+  S3_ENDPOINT: optional,
+  S3_REGION: optional,
+  S3_BUCKET: z.string().default('medibook-records'),
+  S3_ACCESS_KEY_ID: optional,
+  S3_SECRET_ACCESS_KEY: optional,
+
+  MAIL_FROM: z.string().default('MediBook <no-reply@medibook.local>'),
+  RESEND_API_KEY: optional,
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().positive().default(1025),
+
+  SENTRY_DSN: optional,
+
+  // Only read by prisma/seed.ts.
+  SEED_DEMO_PASSWORD: z.string().min(8).optional(),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Fails fast at startup when required variables are missing or malformed. */
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const result = envSchema.safeParse(raw);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment variables:\n${issues}`);
+  }
+  return result.data;
+}

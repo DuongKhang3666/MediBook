@@ -1,0 +1,91 @@
+# MediBook
+
+Hệ thống đặt lịch khám phòng khám realtime, có giữ chỗ tạm và thanh toán online (dự án CV full-stack).
+Stack: Next.js + NestJS + PostgreSQL/Prisma + Redis/BullMQ + Socket.IO + VNPay/MoMo/Stripe. Monorepo pnpm + Turborepo.
+
+**Nguồn sự thật về thiết kế: [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md).** File này dài: chỉ đọc mục liên quan tới task đang làm, không đọc cả file.
+
+---
+
+## Đội làm việc (tối ưu cho gói Pro)
+
+Session chính tự làm phần lớn công việc. Chỉ gọi agent cho phần khó hoặc phần cơ học.
+
+| Ai | Model | Effort | Dùng khi |
+|---|---|---|---|
+| **Session chính** | **Sonnet** | **medium** | Mọi việc còn lại: backend thường, frontend, test, DevOps, schema và contract. Chuyển tạm sang Opus chỉ khi cần quyết định kiến trúc lớn |
+| `booking-realtime` | Opus | high | Phase 2 (sinh slot) và Phase 3 (hold, chống double-booking, Socket.IO) |
+| `payment-integration` | Opus | high | Phase 4. Mỗi lần gọi làm **một** cổng thanh toán |
+| `code-reviewer` | Opus | medium | **Một lần** cuối mỗi phase có auth, booking, payments hoặc records |
+| `docs-seed` | Haiku | low | Seed data, email template, README, chuỗi lỗi tiếng Việt |
+
+Model và effort của session chính chọn trong ô chọn model của app. Model và effort của 4 agent đã ghi trong frontmatter ở `.claude/agents/`.
+
+### Hướng dẫn theo mảng (session chính đọc khi làm mảng đó)
+
+| Mảng | File |
+|---|---|
+| Backend NestJS (auth, users, doctors, schedules, records, notifications, admin) | [`docs/guides/backend.md`](docs/guides/backend.md) |
+| Frontend Next.js | [`docs/guides/frontend.md`](docs/guides/frontend.md) |
+| Kiểm thử | [`docs/guides/testing.md`](docs/guides/testing.md) |
+| Monorepo, Docker, CI/CD, deploy | [`docs/guides/devops.md`](docs/guides/devops.md) |
+
+### Quyền sở hữu file
+
+| Đường dẫn | Chủ sở hữu |
+|---|---|
+| `apps/api/src/modules/{slots,booking,appointments,realtime}/**`, các processor booking, `apps/web/src/lib/socket.ts`, `apps/web/src/features/booking/hooks/use-slot-socket.ts` | `booking-realtime` |
+| `apps/api/src/modules/payments/**`, processor `reconcile-payments` và `process-refund` | `payment-integration` |
+| `apps/api/prisma/seed*`, `packages/emails/**`, `README.md`, `CHANGELOG.md`, `apps/web/src/lib/error-messages.ts` | `docs-seed` |
+| Mọi phần còn lại (gồm `schema.prisma`, migrations, `packages/shared/**`, `docs/SYSTEM_DESIGN.md`) | **Session chính** |
+
+### Quy tắc tiết kiệm token
+1. **Không gọi agent cho việc nhỏ.** Sửa vài file hay hỏi nhanh thì session chính tự làm.
+2. **Mỗi lần gọi là một khối việc trọn vẹn**, kèm brief đầy đủ: mục tiêu, file hoặc phạm vi, **số mục** cần đọc trong SYSTEM_DESIGN, tiêu chí hoàn thành. Subagent không thấy lịch sử hội thoại.
+3. **Không chạy song song nhiều agent**, nhất là các agent Opus.
+4. **Mỗi module hoặc phase mở một session mới** để context không phình to. Ghi lại tiến độ ở cuối file này trước khi chuyển sang session mới.
+5. Dùng Grep/Glob để định vị code trước khi đọc. Không đọc lại file vừa sửa.
+6. Schema và contract (`schema.prisma`, `packages/shared`) do session chính cập nhật **trước** khi giao việc. Agent cần đổi thì ghi đề xuất trong báo cáo cuối, không tự sửa.
+7. Báo cáo của agent chưa phải bằng chứng: session chính tự chạy `typecheck`/`test` để kiểm chứng.
+
+---
+
+## Quy ước code
+
+- TypeScript `strict` ở mọi package; không dùng `any` (nếu bắt buộc phải dùng thì ghi lý do).
+- **Ngôn ngữ:** tên biến, hàm, file và comment viết tiếng Anh. Chữ hiển thị cho người dùng, email và thông báo lỗi viết tiếng Việt.
+- **Tiền:** `Int` VND. **Thời gian:** lưu UTC, chỉ chuyển sang `Asia/Ho_Chi_Minh` khi sinh slot hoặc hiển thị.
+- Validate bằng Zod schema dùng chung trong `packages/shared`; không định nghĩa lại ở FE hay BE.
+- Chuyển trạng thái nghiệp vụ dùng **conditional update**; side-effect chạy **sau commit**; job, IPN và webhook phải **idempotent**.
+- Chỉ IPN/webhook mới được đổi trạng thái thanh toán. Return URL chỉ dùng để hiển thị.
+- Không commit `.env` hay secret. Biến môi trường mới phải thêm vào `.env.example` và vào schema validate env.
+- Commit theo Conventional Commits (`feat(booking): …`, `fix(payments): …`).
+
+## Git & GitHub
+
+- Repo: **https://github.com/DuongKhang3666/MediBook** (remote `origin`, nhánh `main`).
+- **Mỗi khi xong một phase**: chạy lint/typecheck/test, đánh dấu phase trong mục "Tiến độ", rồi commit và push lên `origin main`.
+- **Không thêm dòng `Co-Authored-By`** hay bất kỳ dòng ghi công nào vào commit message.
+- Không commit `.env`, secret hay `node_modules`.
+
+## Lệnh (dự kiến, sẽ có sau Phase 0)
+
+```bash
+pnpm install
+docker compose up -d postgres redis mailpit
+pnpm --filter api prisma migrate dev
+pnpm --filter api prisma db seed
+pnpm dev                      # web :3000, api :4000
+pnpm lint && pnpm typecheck && pnpm test
+pnpm --filter web test:e2e
+```
+
+## Tiến độ
+
+- [x] Phase 0: Nền móng (2026-12-11)
+  - Monorepo pnpm 10 + Turborepo; `packages/{tsconfig,eslint-config,shared}`; Prisma schema + migration `init` (có partial unique index và CHECK rating của mục 5.4); seed 8 chuyên khoa, 12 bác sĩ, 5 bệnh nhân, 1 admin.
+  - API: config Zod (`src/config/env.ts`), `AllExceptionsFilter` + `AppException`, request id, Prisma/Redis module, `GET /api/v1/health`, worker khung. Web: Next 15 + Tailwind 4 + TanStack Query, rewrites `/api/v1`.
+  - Env tách theo app: `apps/api/.env.example`, `apps/web/.env.example` (không có `.env.example` ở root như mục 4).
+  - `output: 'standalone'` của Next chỉ bật khi `NEXT_OUTPUT=standalone` (Dockerfile), vì Windows không tạo được symlink.
+  - Trên máy này `pnpm` chưa có trong PATH: dùng `corepack pnpm …` hoặc `corepack enable`.
+- [ ] Phase 1: Auth & RBAC

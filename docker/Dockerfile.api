@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# Build from repo root: docker build -f docker/Dockerfile.api .
+# Same image runs the API (default CMD) and the worker (CMD node dist/worker.js).
+# Migrations run as a release step: `npx prisma migrate deploy`, never in CMD.
+FROM node:24-alpine AS base
+RUN apk add --no-cache openssl && corepack enable
+WORKDIR /app
+
+FROM base AS pruner
+COPY . .
+RUN pnpm dlx turbo@^2 prune api --docker
+
+FROM base AS builder
+COPY --from=pruner /app/out/json/ .
+# Schema must exist before install: apps/api postinstall runs `prisma generate`.
+COPY --from=pruner /app/out/full/apps/api/prisma ./apps/api/prisma
+RUN pnpm install --frozen-lockfile
+COPY --from=pruner /app/out/full/ .
+RUN pnpm turbo run build --filter=api \
+ && pnpm --filter api deploy --legacy --prod /prod/api \
+ && cd /prod/api && ./node_modules/.bin/prisma generate
+
+FROM node:24-alpine AS runner
+RUN apk add --no-cache openssl
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder --chown=node:node /prod/api .
+USER node
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:4000/api/v1/health > /dev/null || exit 1
+CMD ["node", "dist/main.js"]
