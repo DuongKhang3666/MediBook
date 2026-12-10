@@ -73,7 +73,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run build --filter=@medibook/shared
+      # Build every workspace package the API depends on (shared, emails, ...).
+      - run: pnpm turbo run build --filter=api^...
       - run: pnpm --filter api exec prisma migrate deploy
       # Auth e2e signs in with the seeded admin / doctor1 / patient1 accounts.
       - run: pnpm --filter api exec prisma db seed
