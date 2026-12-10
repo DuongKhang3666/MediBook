@@ -27,6 +27,8 @@ export const errorMessages: Record<ErrorCode, string> = {
   EMAIL_ALREADY_EXISTS: 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.',
   ACCOUNT_DISABLED: 'Tài khoản đã bị khoá. Vui lòng liên hệ phòng khám để được hỗ trợ.',
   INVALID_GOOGLE_TOKEN: 'Không xác thực được tài khoản Google. Vui lòng thử lại.',
+  TOKEN_INVALID_OR_EXPIRED: 'Liên kết không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu liên kết mới.',
+  EMAIL_ALREADY_VERIFIED: 'Email của bạn đã được xác thực.',
 
   // Records and uploads
   FORBIDDEN_RESOURCE: 'Bạn không có quyền truy cập nội dung này.',

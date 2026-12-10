@@ -21,8 +21,8 @@ enum Gender {
 
 enum SlotStatus {
   AVAILABLE // còn trống (có thể đang bị hold trong Redis)
-  BOOKED    // đã có lịch CONFIRMED trở lên
-  BLOCKED   // bác sĩ nghỉ / admin khoá
+  BOOKED // đã có lịch CONFIRMED trở lên
+  BLOCKED // bác sĩ nghỉ / admin khoá
 }
 
 enum AppointmentStatus {
@@ -50,6 +50,12 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum UserTokenType {
+  EMAIL_VERIFY // xác thực email sau đăng ký
+  PASSWORD_RESET // quên mật khẩu
+  INVITE // bác sĩ được admin mời đặt mật khẩu lần đầu
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMED
   APPOINTMENT_CANCELLED
@@ -63,7 +69,7 @@ enum NotificationType {
 model User {
   id              String    @id @default(cuid())
   email           String    @unique
-  passwordHash    String?   // null nếu chỉ đăng nhập Google
+  passwordHash    String? // null nếu chỉ đăng nhập Google
   role            Role      @default(PATIENT)
   fullName        String
   phone           String?
@@ -77,6 +83,7 @@ model User {
 
   oauthAccounts  OAuthAccount[]
   refreshTokens  RefreshToken[]
+  userTokens     UserToken[]
   patientProfile PatientProfile?
   doctorProfile  DoctorProfile?
   notifications  Notification[]
@@ -85,8 +92,8 @@ model User {
 model OAuthAccount {
   id                String   @id @default(cuid())
   userId            String
-  provider          String   // "google"
-  providerAccountId String   // Google "sub"
+  provider          String // "google"
+  providerAccountId String // Google "sub"
   createdAt         DateTime @default(now())
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -95,20 +102,35 @@ model OAuthAccount {
 }
 
 model RefreshToken {
-  id         String    @id @default(cuid())
-  userId     String
-  tokenHash  String    @unique // SHA-256 của token, không lưu token gốc
-  familyId   String    // chuỗi rotation; phát hiện token cũ bị dùng lại → revoke cả family
-  expiresAt  DateTime
-  revokedAt  DateTime?
-  replacedBy String?
-  userAgent  String?
-  ip         String?
-  createdAt  DateTime  @default(now())
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  userId       String
+  tokenHash    String    @unique // SHA-256 của token, không lưu token gốc
+  familyId     String // chuỗi rotation; phát hiện token cũ bị dùng lại → revoke cả family
+  tokenVersion Int       @default(0) // User.tokenVersion lúc cấp; lệch thì rotate từ chối (đổi/đặt lại mật khẩu)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedBy   String?
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([familyId])
+}
+
+/// Token dùng một lần gửi qua email. Chỉ lưu SHA-256; tiêu bằng conditional update trên usedAt.
+model UserToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      UserTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
 }
 
 model PatientProfile {
@@ -117,7 +139,7 @@ model PatientProfile {
   dateOfBirth      DateTime? @db.Date
   gender           Gender?
   address          String?
-  insuranceNumber  String?   // số thẻ BHYT
+  insuranceNumber  String? // số thẻ BHYT
   bloodType        String?
   allergies        String?
   emergencyContact String?
@@ -142,10 +164,10 @@ model DoctorProfile {
   id                  String   @id @default(cuid())
   userId              String   @unique
   specialtyId         String
-  title               String   // "ThS. BS", "BS CKI", ...
+  title               String // "ThS. BS", "BS CKI", ...
   bio                 String?
   yearsOfExperience   Int      @default(0)
-  consultationFee     Int      // VND
+  consultationFee     Int // VND
   slotDurationMin     Int      @default(30)
   isAcceptingBookings Boolean  @default(true)
   ratingAvg           Float    @default(0)
@@ -167,9 +189,9 @@ model DoctorProfile {
 model WeeklySchedule {
   id        String        @id @default(cuid())
   doctorId  String
-  dayOfWeek Int           // 0 = CN ... 6 = T7 (theo giờ phòng khám)
-  startTime String        // "08:00" giờ địa phương
-  endTime   String        // "11:30"
+  dayOfWeek Int // 0 = CN ... 6 = T7 (theo giờ phòng khám)
+  startTime String // "08:00" giờ địa phương
+  endTime   String // "11:30"
   isActive  Boolean       @default(true)
   doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
 
@@ -180,7 +202,7 @@ model ScheduleException {
   id        String        @id @default(cuid())
   doctorId  String
   date      DateTime      @db.Date
-  startTime String?       // null = nghỉ cả ngày
+  startTime String? // null = nghỉ cả ngày
   endTime   String?
   reason    String?
   createdAt DateTime      @default(now())
@@ -213,8 +235,8 @@ model Appointment {
   doctorId       String
   slotId         String
   status         AppointmentStatus @default(PENDING_PAYMENT)
-  reason         String?           // lý do khám / triệu chứng
-  priceAtBooking Int               // VND
+  reason         String? // lý do khám / triệu chứng
+  priceAtBooking Int // VND
   holdExpiresAt  DateTime?
   confirmedAt    DateTime?
   checkedInAt    DateTime?
@@ -244,10 +266,10 @@ model Payment {
   appointmentId  String
   provider       PaymentProvider
   status         PaymentStatus   @default(PENDING)
-  amount         Int             // VND
+  amount         Int // VND
   currency       String          @default("VND")
   txnRef         String          @unique // vnp_TxnRef / MoMo orderId / Stripe metadata
-  providerTxnId  String?         // vnp_TransactionNo / MoMo transId / payment_intent id
+  providerTxnId  String? // vnp_TransactionNo / MoMo transId / payment_intent id
   payUrl         String?
   expiresAt      DateTime
   paidAt         DateTime?
@@ -264,7 +286,7 @@ model Payment {
 model WebhookEvent {
   id             String          @id @default(cuid())
   provider       PaymentProvider
-  eventKey       String          // Stripe event.id, hoặc txnRef + mã kết quả với VNPay/MoMo
+  eventKey       String // Stripe event.id, hoặc txnRef + mã kết quả với VNPay/MoMo
   signatureValid Boolean
   payload        Json
   processedAt    DateTime?
@@ -275,17 +297,17 @@ model WebhookEvent {
 }
 
 model MedicalRecord {
-  id            String          @id @default(cuid())
+  id            String         @id @default(cuid())
   patientId     String
   appointmentId String?
   uploadedById  String
   title         String
-  fileKey       String          // key trong bucket private
+  fileKey       String // key trong bucket private
   mimeType      String
   sizeBytes     Int
-  createdAt     DateTime        @default(now())
-  patient       PatientProfile  @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  appointment   Appointment?    @relation(fields: [appointmentId], references: [id])
+  createdAt     DateTime       @default(now())
+  patient       PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id])
 
   @@index([patientId])
 }
@@ -295,7 +317,7 @@ model Review {
   appointmentId String         @unique
   patientId     String
   doctorId      String
-  rating        Int            // 1..5
+  rating        Int // 1..5
   comment       String?
   createdAt     DateTime       @default(now())
   appointment   Appointment    @relation(fields: [appointmentId], references: [id])
@@ -322,7 +344,7 @@ model Notification {
 model AuditLog {
   id        String   @id @default(cuid())
   actorId   String?
-  action    String   // "appointment.cancel", "payment.refund", "record.view"...
+  action    String // "appointment.cancel", "payment.refund", "record.view"...
   entity    String
   entityId  String
   metadata  Json?

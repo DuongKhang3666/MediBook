@@ -3,10 +3,12 @@ import { Prisma, type User } from '@prisma/client';
 import { type AppException } from '../../common/exceptions/app.exception';
 import { type RateLimiterService } from '../../common/rate-limit/rate-limiter.service';
 import { type PrismaService } from '../../infra/prisma/prisma.service';
+import { type AccountEmailsService } from './account-emails.service';
 import { AuthService } from './auth.service';
 import { type GoogleIdTokenVerifier } from './google-id-token.verifier';
 import { type PasswordService } from './password.service';
 import { type TokenService } from './token.service';
+import { type UserTokensService } from './user-tokens.service';
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {
@@ -48,6 +50,10 @@ describe('AuthService', () => {
   };
   let google: jest.Mocked<GoogleIdTokenVerifier>;
   let limiter: jest.Mocked<Pick<RateLimiterService, 'consume' | 'reset'>>;
+  let userTokens: jest.Mocked<Pick<UserTokensService, 'issue' | 'consume'>>;
+  let accountEmails: jest.Mocked<
+    Pick<AccountEmailsService, 'sendEmailVerification' | 'sendPasswordReset' | 'trySend'>
+  >;
   let service: AuthService;
 
   beforeEach(() => {
@@ -74,12 +80,23 @@ describe('AuthService', () => {
     };
     google = { verify: jest.fn() } as unknown as jest.Mocked<GoogleIdTokenVerifier>;
     limiter = { consume: jest.fn().mockResolvedValue(undefined), reset: jest.fn() };
+    userTokens = { issue: jest.fn(), consume: jest.fn().mockResolvedValue('u1') };
+    accountEmails = {
+      sendEmailVerification: jest.fn().mockResolvedValue(undefined),
+      sendPasswordReset: jest.fn().mockResolvedValue(undefined),
+      // Same contract as the real one: swallow enqueue failures.
+      trySend: jest.fn(async (_kind: string, send: () => Promise<void>) => {
+        await send().catch(() => undefined);
+      }),
+    };
     service = new AuthService(
       prisma as unknown as PrismaService,
       passwords as unknown as PasswordService,
       tokens as unknown as TokenService,
       google,
       limiter as unknown as RateLimiterService,
+      userTokens as unknown as UserTokensService,
+      accountEmails as unknown as AccountEmailsService,
     );
   });
 
@@ -140,7 +157,10 @@ describe('AuthService', () => {
       const result = await service.login(input, meta);
       expect(limiter.consume).toHaveBeenCalledWith('login:1.2.3.4:patient@medibook.local', 5, 60);
       expect(limiter.reset).toHaveBeenCalledWith('login:1.2.3.4:patient@medibook.local');
-      expect(tokens.issueRefreshToken).toHaveBeenCalledWith('u1', meta);
+      expect(tokens.issueRefreshToken).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'u1' }),
+        meta,
+      );
       expect(result.body.user.role).toBe('PATIENT');
     });
 
@@ -234,6 +254,57 @@ describe('AuthService', () => {
     it('is a no-op without a cookie', async () => {
       await service.logout(undefined);
       expect(tokens.revokeByToken).not.toHaveBeenCalled();
+    });
+  });
+  describe('account emails', () => {
+    it('register queues a verification email but still succeeds when the queue is down', async () => {
+      prisma.user.create.mockResolvedValue(makeUser({ id: 'u2' }));
+      accountEmails.sendEmailVerification.mockRejectedValue(new Error('redis down'));
+      const result = await service.register(
+        { email: 'x@medibook.local', password: 'Secret@123', fullName: 'Trần B' },
+        meta,
+      );
+      expect(accountEmails.sendEmailVerification).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'u2' }),
+      );
+      expect(result.body.accessToken).toBe('access');
+    });
+
+    it('forgotPassword resolves the same way for unknown and known emails', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      await expect(service.forgotPassword('nobody@medibook.local', meta)).resolves.toBeUndefined();
+      prisma.user.findUnique.mockResolvedValue(makeUser());
+      await expect(service.forgotPassword('patient@medibook.local', meta)).resolves.toBeUndefined();
+      await new Promise((r) => setImmediate(r));
+      expect(accountEmails.sendPasswordReset).toHaveBeenCalledTimes(1);
+    });
+
+    it('forgotPassword skips disabled accounts', async () => {
+      prisma.user.findUnique.mockResolvedValue(makeUser({ isActive: false }));
+      await service.forgotPassword('patient@medibook.local', meta);
+      await new Promise((r) => setImmediate(r));
+      expect(accountEmails.sendPasswordReset).not.toHaveBeenCalled();
+    });
+
+    it('resetPassword sets the hash, bumps tokenVersion, verifies email and revokes sessions', async () => {
+      (prisma.user as unknown as { findUniqueOrThrow: jest.Mock }).findUniqueOrThrow = jest
+        .fn()
+        .mockResolvedValue(makeUser());
+      await service.resetPassword({ token: 't'.repeat(43), password: 'NewSecret@1' }, meta);
+      expect(userTokens.consume).toHaveBeenCalledWith('t'.repeat(43), 'PASSWORD_RESET', prisma);
+      expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({
+        passwordHash: 'new-hash',
+        tokenVersion: { increment: 1 },
+        emailVerifiedAt: expect.any(Date),
+      });
+      expect(tokens.revokeAllForUser).toHaveBeenCalledWith('u1', prisma);
+    });
+
+    it('resendEmailVerification rejects already verified accounts', async () => {
+      (prisma.user as unknown as { findUniqueOrThrow: jest.Mock }).findUniqueOrThrow = jest
+        .fn()
+        .mockResolvedValue(makeUser({ emailVerifiedAt: new Date() }));
+      await expectCode(service.resendEmailVerification('u1'), ErrorCode.EMAIL_ALREADY_VERIFIED);
     });
   });
 });

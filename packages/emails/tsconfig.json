@@ -1,0 +1,10 @@
+{
+  "extends": "@medibook/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["src", "*.ts"]
+}

@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:e2e": "jest --config test/jest-e2e.config.js --runInBand",
+    "test:e2e": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js --config test/jest-e2e.config.js --runInBand",
     "postinstall": "prisma generate"
   },
   "prisma": {
@@ -27,6 +27,7 @@
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.5",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.2.1",
     "eslint": "^9.39.5",
     "jest": "^30.5.2",
@@ -36,7 +37,9 @@
     "typescript": "~5.9.3"
   },
   "dependencies": {
+    "@medibook/emails": "workspace:*",
     "@medibook/shared": "workspace:*",
+    "@nestjs/bullmq": "^11.0.5",
     "@nestjs/common": "^11.2.12",
     "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.2.12",
@@ -45,11 +48,13 @@
     "@nestjs/swagger": "^11.4.8",
     "@prisma/client": "^6.19.3",
     "argon2": "^0.44.0",
+    "bullmq": "^5.81.6",
     "cookie-parser": "^1.4.7",
     "google-auth-library": "^11.4.0",
     "helmet": "^8.3.1",
     "ioredis": "^5.11.1",
     "nestjs-zod": "^5.6.0",
+    "nodemailer": "^7.0.13",
     "prisma": "^6.19.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

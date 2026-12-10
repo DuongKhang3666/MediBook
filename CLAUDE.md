@@ -97,5 +97,14 @@ pnpm --filter web test:e2e
   - Web: `lib/api-client.ts` (token trong bộ nhớ, refresh single-flight + Web Lock giữa các tab), `AuthProvider` dùng TanStack Query, trang `/login` `/register`, `RoleGate` + layout cho `/me`, `/doctor`, `/admin`.
   - `@nestjs/jwt` ghim ở v11 vì v12 chỉ có ESM, Jest không nạp được.
   - CI integration chạy thêm `prisma db seed`, vì e2e đăng nhập bằng tài khoản seed.
-  - Chưa làm: verify-email, forgot/reset password, accept-invite (cần queue email, để Phase 5); rate limit mặc định 100/phút/IP và pino redact (mục 14); trang `/me/appointments`, `/doctor/appointments`… mới có link điều hướng.
+  - Chưa làm: rate limit mặc định 100/phút/IP và pino redact (mục 14); trang `/me/appointments`, `/doctor/appointments`… mới có link điều hướng.
+- [x] Bổ sung Phase 1: luồng email của tài khoản (2026-12-11)
+  - Bảng `UserToken` (migration `user_tokens`): token một lần qua email, lưu SHA-256, tiêu bằng conditional update. Endpoint `verify-email`, `verify-email/resend`, `forgot-password` (luôn 204), `reset-password` (đăng xuất mọi thiết bị), `accept-invite`. `AccountEmailsService.sendDoctorInvite` sẵn sàng cho admin tạo bác sĩ (Phase 6).
+  - Hạ tầng queue: `infra/queue` (BullMQ, queue `notification`), `infra/mail` (SMTP/Resend), `modules/notifications` (producer + `NotificationProcessor`). `packages/emails` (React Email, CJS) có 3 template.
+  - **jobId BullMQ 5:** chứa `:` thì phải đúng 3 phần, nên dùng helper `jobId()` (đã ghi chú ở SYSTEM_DESIGN 9.1). Các jobId 2 phần trong mục 9.1 phải đổi sang dạng `expire-{id}`.
+  - Dev đặt `RUN_WORKER_IN_API=true` (một process `pnpm dev`); compose profile `full` đặt `false` cho api vì đã có service worker.
+  - E2E chạy Jest với `--experimental-vm-modules`, vì `@react-email/render` import động `react-dom/server`.
+  - Sau review: `/auth/verify-email` bắt buộc đăng nhập và token phải thuộc chính user đó (chống chiếm tài khoản trước). Trang web có nút xác nhận, không tự submit; token được giữ trong `sessionStorage` qua bước đăng nhập. `RefreshToken.tokenVersion` (migration `refresh_token_version`) để `rotate` từ chối token cấp trước khi đổi/đặt lại mật khẩu. reset/accept-invite kiểm tra `isActive` và revoke mọi phiên. Đổi mật khẩu thì huỷ link reset đang chờ. Email xác thực không chào bằng tên.
+  - `TRUST_PROXY` bắt buộc khi `NODE_ENV=production` và không được là `true` (API từ chối khởi động).
+  - `@react-email/components` 1.0.x được npm đánh dấu "no longer supported"; cân nhắc chuyển sang gói thay thế khi nâng cấp.
 - [ ] Phase 2: Danh mục & lịch làm việc

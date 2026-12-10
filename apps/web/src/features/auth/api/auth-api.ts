@@ -1,9 +1,11 @@
 import type {
+  AcceptInviteInput,
   AuthResponse,
   AuthUser,
   GoogleLoginInput,
   LoginInput,
   RegisterInput,
+  ResetPasswordInput,
 } from '@medibook/shared';
 import { apiFetch, setAccessToken } from '@/lib/api-client';
 
@@ -28,4 +30,13 @@ export const authApi = {
     }
   },
   me: () => apiFetch<AuthUser>('/users/me'),
+  verifyEmail: (token: string) =>
+    apiFetch<void>('/auth/verify-email', { method: 'POST', body: { token } }),
+  resendVerification: () => apiFetch<void>('/auth/verify-email/resend', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    apiFetch<void>('/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (input: ResetPasswordInput) =>
+    apiFetch<void>('/auth/reset-password', { method: 'POST', body: input }),
+  acceptInvite: (input: AcceptInviteInput) =>
+    apiFetch<void>('/auth/accept-invite', { method: 'POST', body: input }),
 };

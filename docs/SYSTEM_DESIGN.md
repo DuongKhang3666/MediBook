@@ -236,6 +236,7 @@ erDiagram
   USER ||--o| DOCTOR_PROFILE : has
   USER ||--o{ OAUTH_ACCOUNT : links
   USER ||--o{ REFRESH_TOKEN : owns
+  USER ||--o{ USER_TOKEN : "email links"
   USER ||--o{ NOTIFICATION : receives
   SPECIALTY ||--o{ DOCTOR_PROFILE : groups
   DOCTOR_PROFILE ||--o{ WEEKLY_SCHEDULE : defines
@@ -311,6 +312,12 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum UserTokenType {
+  EMAIL_VERIFY   // xác thực email sau đăng ký
+  PASSWORD_RESET // quên mật khẩu
+  INVITE         // bác sĩ được admin mời đặt mật khẩu lần đầu
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMED
   APPOINTMENT_CANCELLED
@@ -338,6 +345,7 @@ model User {
 
   oauthAccounts  OAuthAccount[]
   refreshTokens  RefreshToken[]
+  userTokens     UserToken[]
   patientProfile PatientProfile?
   doctorProfile  DoctorProfile?
   notifications  Notification[]
@@ -370,6 +378,21 @@ model RefreshToken {
 
   @@index([userId])
   @@index([familyId])
+}
+
+/// Token dùng một lần gửi qua email. Chỉ lưu SHA-256; tiêu bằng conditional update trên usedAt.
+/// Hạn dùng: EMAIL_VERIFY 24h, PASSWORD_RESET 60 phút, INVITE 72h. Cấp token mới thì xoá token cũ chưa dùng cùng loại.
+model UserToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      UserTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
 }
 
 model PatientProfile {
@@ -929,6 +952,8 @@ interface PaymentProviderAdapter {
 | `payment` | `reconcile-payments` | Repeatable mỗi 10 phút | — | Query trạng thái payment `PENDING` cũ |
 | `payment` | `process-refund` | Huỷ đủ điều kiện hoặc conflict | `refund:{paymentId}` | |
 
+> **Ràng buộc của BullMQ 5 với `jobId` tuỳ chỉnh:** không được là số nguyên, và nếu chứa `:` thì phải tách được đúng **3 phần**. Vì vậy `email:{type}:{entityId}` hợp lệ, còn `expire:{apptId}`, `noshow:{apptId}`, `refund:{paymentId}`, `generate-slots:{yyyyMMdd}` sẽ bị từ chối. Dùng helper `jobId()` trong `apps/api/src/infra/queue/queue.constants.ts`: 2 phần được nối bằng `-` (ví dụ `expire-{apptId}`), 3 phần nối bằng `:`. Còn `regen:{doctorId}:{ts}` thì đã đủ 3 phần.
+
 ### 9.2 Quy tắc cho processor
 
 - **Luôn đọc lại trạng thái hiện tại** trước khi hành động (job có thể chạy trễ, chạy lặp, hoặc chạy khi lịch đã bị huỷ).
@@ -988,6 +1013,8 @@ FE dùng Google Identity Services (`@react-oauth/google`) để lấy **ID token
 
 Cách này không cần redirect OAuth phía server nên tránh được vấn đề cookie ở mục 10.2.
 
+**Chống chiếm tài khoản trước:** nếu email đã có tài khoản LOCAL **chưa xác thực**, việc liên kết Google sẽ xoá `passwordHash`, tăng `tokenVersion` và revoke mọi refresh token. Lý do là tài khoản đó có thể do người khác đăng ký sẵn bằng email của nạn nhân. Mỗi refresh token lưu `tokenVersion` lúc cấp, và `rotate` từ chối token có version cũ, để không có lần rotate chạy song song nào sống sót qua việc đổi hoặc đặt lại mật khẩu.
+
 ### 10.4 Phân quyền
 
 - `JwtAuthGuard` (global, có `@Public()` để mở) → `RolesGuard` với `@Roles(Role.DOCTOR)`.
@@ -1046,12 +1073,13 @@ Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**,
 | Method | Path | Quyền | Mô tả |
 |---|---|---|---|
 | POST | `/auth/register` | Public | Đăng ký bệnh nhân, gửi email xác thực |
-| POST | `/auth/verify-email` | Public | `{ token }` |
+| POST | `/auth/verify-email` | Auth | `{ token }`; token phải thuộc chính tài khoản đang đăng nhập. Nếu chỉ cần link, ai cầm link cũng xác thực được tài khoản do người khác đăng ký sẵn bằng email của nạn nhân, và lớp chống chiếm tài khoản khi liên kết Google ở 10.3 mất tác dụng |
+| POST | `/auth/verify-email/resend` | Auth | Gửi lại email xác thực (3 lần / 15 phút) |
 | POST | `/auth/login` | Public | Trả access token, set refresh cookie |
 | POST | `/auth/google` | Public | `{ idToken }` |
 | POST | `/auth/refresh` | Cookie | Rotation |
 | POST | `/auth/logout` | Auth | |
-| POST | `/auth/forgot-password` · `/auth/reset-password` | Public | |
+| POST | `/auth/forgot-password` · `/auth/reset-password` | Public | forgot luôn trả 204 (không lộ email có tồn tại); reset đặt mật khẩu, xác thực email, đăng xuất mọi thiết bị |
 | POST | `/auth/accept-invite` | Public | Bác sĩ đặt mật khẩu lần đầu |
 | GET/PATCH | `/users/me` | Auth | |
 | PATCH | `/users/me/password` | Auth | |

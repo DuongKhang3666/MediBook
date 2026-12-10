@@ -85,3 +85,25 @@ export const changePasswordSchema = z
     message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
   });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** One-time email token (verify, reset, invite): 32 random bytes, base64url. */
+export const emailTokenSchema = z
+  .string()
+  .trim()
+  .regex(/^[\w-]{20,128}$/, 'Liên kết không hợp lệ');
+
+export const verifyEmailSchema = z.object({ token: emailTokenSchema });
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+export const resetPasswordSchema = z.object({
+  token: emailTokenSchema,
+  password: passwordSchema,
+});
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+/** Invited doctor sets the first password (SYSTEM_DESIGN 10.4). */
+export const acceptInviteSchema = resetPasswordSchema;
+export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, registerSchema, updateMeSchema } from './auth';
+import {
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  updateMeSchema,
+  verifyEmailSchema,
+} from './auth';
 
 describe('registerSchema', () => {
   it('normalises email and accepts a valid payload', () => {
@@ -42,5 +48,20 @@ describe('loginSchema', () => {
 describe('updateMeSchema', () => {
   it('allows clearing the phone number', () => {
     expect(updateMeSchema.parse({ phone: null })).toEqual({ phone: null });
+  });
+});
+
+describe('email token schemas', () => {
+  const token = 'a'.repeat(43);
+
+  it('accepts base64url tokens and rejects junk', () => {
+    expect(verifyEmailSchema.safeParse({ token }).success).toBe(true);
+    expect(verifyEmailSchema.safeParse({ token: 'short' }).success).toBe(false);
+    expect(verifyEmailSchema.safeParse({ token: `${token}<script>` }).success).toBe(false);
+  });
+
+  it('reset password enforces password rules', () => {
+    expect(resetPasswordSchema.safeParse({ token, password: '12345678' }).success).toBe(true);
+    expect(resetPasswordSchema.safeParse({ token, password: '123' }).success).toBe(false);
   });
 });

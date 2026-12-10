@@ -12,7 +12,18 @@ import { type CookieOptions, type Request, type Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AppConfigService } from '../../config/app-config.service';
-import { AuthResponseEnvelopeDto, GoogleLoginDto, LoginDto, RegisterDto } from './auth.dto';
+import { type AuthPrincipal } from '../../common/auth/auth-principal';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import {
+  AcceptInviteDto,
+  AuthResponseEnvelopeDto,
+  ForgotPasswordDto,
+  GoogleLoginDto,
+  LoginDto,
+  RegisterDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './auth.dto';
 import { type AuthResult, AuthService } from './auth.service';
 import { type ClientMeta } from './token.service';
 
@@ -108,6 +119,58 @@ export class AuthController {
     this.assertTrustedOrigin(req);
     this.clearCookie(res);
     await this.auth.logout(readRefreshCookie(req));
+  }
+
+  /** Needs the account's own session: the link alone must not verify someone else's account. */
+  @Post('verify-email')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Xác thực email bằng token trong email (phải đăng nhập đúng tài khoản)',
+  })
+  @ApiNoContentResponse()
+  async verifyEmail(
+    @CurrentUser() user: AuthPrincipal,
+    @Body() body: VerifyEmailDto,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.auth.verifyEmail(user.id, body.token, clientMeta(req));
+  }
+
+  @Post('verify-email/resend')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Gửi lại email xác thực cho tài khoản đang đăng nhập' })
+  @ApiNoContentResponse()
+  async resendVerification(@CurrentUser() user: AuthPrincipal): Promise<void> {
+    await this.auth.resendEmailVerification(user.id);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Gửi email đặt lại mật khẩu (luôn trả 204, không tiết lộ email có tồn tại)',
+  })
+  @ApiNoContentResponse()
+  async forgotPassword(@Body() body: ForgotPasswordDto, @Req() req: Request): Promise<void> {
+    await this.auth.forgotPassword(body.email, clientMeta(req));
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Đặt mật khẩu mới bằng token; đăng xuất mọi thiết bị' })
+  @ApiNoContentResponse()
+  async resetPassword(@Body() body: ResetPasswordDto, @Req() req: Request): Promise<void> {
+    await this.auth.resetPassword(body, clientMeta(req));
+  }
+
+  @Public()
+  @Post('accept-invite')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Bác sĩ được mời đặt mật khẩu lần đầu' })
+  @ApiNoContentResponse()
+  async acceptInvite(@Body() body: AcceptInviteDto, @Req() req: Request): Promise<void> {
+    await this.auth.acceptInvite(body, clientMeta(req));
   }
 
   private respond(res: Response, result: AuthResult): AuthResponseEnvelopeDto {

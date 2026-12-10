@@ -48,6 +48,8 @@ services:
       DATABASE_URL: postgresql://medibook:medibook@postgres:5432/medibook
       REDIS_URL: redis://redis:6379
       SMTP_HOST: mailpit
+      # The `worker` service runs the processors.
+      RUN_WORKER_IN_API: 'false'
     ports:
       - '4000:4000'
     depends_on:

@@ -14,6 +14,10 @@ import {
   GoogleIdTokenVerifier,
 } from '../../src/modules/auth/google-id-token.verifier';
 import { REFRESH_COOKIE } from '../../src/modules/auth/auth.controller';
+import {
+  EmailQueueService,
+  type SendEmailJobData,
+} from '../../src/modules/notifications/email-queue.service';
 
 export const SEED_PASSWORD = 'MediBook@123';
 export const SEED_ACCOUNTS = {
@@ -62,8 +66,39 @@ export class FakeGoogleVerifier extends GoogleIdTokenVerifier {
   }
 }
 
+/** Captures queued emails instead of pushing jobs to Redis. */
+export class CapturingEmailQueue {
+  readonly sent: SendEmailJobData[] = [];
+
+  enqueue(data: SendEmailJobData): Promise<void> {
+    this.sent.push(data);
+    return Promise.resolve();
+  }
+
+  /** Waits for fire-and-forget enqueues (e.g. forgot-password) to land. */
+  async waitFor(predicate: (m: SendEmailJobData) => boolean, timeoutMs = 2000) {
+    const started = Date.now();
+    for (;;) {
+      const found = this.sent.find(predicate);
+      if (found) return found;
+      if (Date.now() - started > timeoutMs) throw new Error('Expected email was not queued');
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+}
+
+/** Extracts the `token` query param from the link in a queued email. */
+export function tokenFromEmail(mail: SendEmailJobData): string {
+  const props = mail.props as Record<string, unknown>;
+  const url = Object.values(props).find((v) => typeof v === 'string' && v.includes('token='));
+  const token = new URL(String(url)).searchParams.get('token');
+  if (!token) throw new Error('No token in email');
+  return token;
+}
+
 export interface TestContext {
   app: INestApplication;
+  emails: CapturingEmailQueue;
   prisma: PrismaService;
   redis: Redis;
   http: () => ReturnType<typeof request>;
@@ -76,12 +111,15 @@ export async function createTestApp(): Promise<TestContext> {
   })
     .overrideProvider(GoogleIdTokenVerifier)
     .useClass(FakeGoogleVerifier)
+    .overrideProvider(EmailQueueService)
+    .useValue(new CapturingEmailQueue())
     .compile();
   const app = moduleRef.createNestApplication();
   setupApp(app);
   await app.init();
   return {
     app,
+    emails: app.get<CapturingEmailQueue>(EmailQueueService),
     prisma: app.get(PrismaService),
     redis: app.get<Redis>(REDIS),
     http: () => request(app.getHttpServer()),

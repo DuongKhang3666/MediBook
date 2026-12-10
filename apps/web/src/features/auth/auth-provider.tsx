@@ -27,6 +27,8 @@ interface AuthContextValue {
   register: (input: RegisterInput) => Promise<AuthUser>;
   loginWithGoogle: (input: GoogleLoginInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  /** Updates the cached user after the email link was confirmed. */
+  markEmailVerified: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -66,6 +68,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login: (input) => withUser(authApi.login(input)),
       register: (input) => withUser(authApi.register(input)),
       loginWithGoogle: (input) => withUser(authApi.google(input)),
+      markEmailVerified: () => {
+        if (user) setUser({ ...user, emailVerified: true });
+      },
       logout: async () => {
         try {
           await authApi.logout();

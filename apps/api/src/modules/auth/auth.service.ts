@@ -1,19 +1,23 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  type AcceptInviteInput,
   type AuthResponse,
   ErrorCode,
   type LoginInput,
   type RegisterInput,
+  type ResetPasswordInput,
   Role,
 } from '@medibook/shared';
-import { Prisma, type User } from '@prisma/client';
+import { Prisma, type User, UserTokenType } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { RateLimiterService } from '../../common/rate-limit/rate-limiter.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { toAuthUser } from '../users/user.mapper';
+import { AccountEmailsService } from './account-emails.service';
 import { GoogleIdTokenVerifier } from './google-id-token.verifier';
 import { PasswordService } from './password.service';
 import { type ClientMeta, type IssuedRefreshToken, TokenService } from './token.service';
+import { UserTokensService } from './user-tokens.service';
 
 export interface AuthResult {
   body: AuthResponse;
@@ -25,6 +29,12 @@ const GOOGLE_PROVIDER = 'google';
 /** SYSTEM_DESIGN 14: login 5/min per (IP + email), register 3/min per IP. */
 export const LOGIN_LIMIT = { limit: 5, windowSeconds: 60 } as const;
 export const REGISTER_LIMIT = { limit: 3, windowSeconds: 60 } as const;
+/** Email-sending endpoints: keep mail volume and enumeration attempts low. */
+export const RESEND_VERIFICATION_LIMIT = { limit: 3, windowSeconds: 15 * 60 } as const;
+export const FORGOT_PASSWORD_IP_LIMIT = { limit: 5, windowSeconds: 15 * 60 } as const;
+export const FORGOT_PASSWORD_EMAIL_LIMIT = { limit: 3, windowSeconds: 15 * 60 } as const;
+/** Token-consuming endpoints (tokens are 256-bit, this only bounds abuse). */
+export const TOKEN_SUBMIT_LIMIT = { limit: 10, windowSeconds: 15 * 60 } as const;
 
 @Injectable()
 export class AuthService {
@@ -34,12 +44,13 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly google: GoogleIdTokenVerifier,
     private readonly rateLimiter: RateLimiterService,
+    private readonly userTokens: UserTokensService,
+    private readonly accountEmails: AccountEmailsService,
   ) {}
 
   /**
    * Self-registration creates PATIENT accounts only (doctors are invited by an admin).
-   * Email verification mail is sent from Phase 5 (notification queue); until then the
-   * account can sign in with `emailVerified: false`.
+   * A verification email is queued; the account can sign in with `emailVerified: false`.
    */
   async register(input: RegisterInput, meta: ClientMeta): Promise<AuthResult> {
     await this.rateLimiter.consume(
@@ -70,7 +81,115 @@ export class AuthService {
       }
       throw err;
     }
+    const created = user;
+    await this.accountEmails.trySend('verify-email', () =>
+      this.accountEmails.sendEmailVerification(created),
+    );
     return this.startSession(user, meta);
+  }
+
+  async resendEmailVerification(userId: string): Promise<void> {
+    await this.rateLimiter.consume(
+      `verify-resend:${userId}`,
+      RESEND_VERIFICATION_LIMIT.limit,
+      RESEND_VERIFICATION_LIMIT.windowSeconds,
+    );
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (user.emailVerifiedAt) {
+      throw new AppException(
+        ErrorCode.EMAIL_ALREADY_VERIFIED,
+        HttpStatus.CONFLICT,
+        'Email is already verified',
+      );
+    }
+    await this.accountEmails.sendEmailVerification(user);
+  }
+
+  /**
+   * Requires the account's own session, not just the link: otherwise someone who
+   * registered a victim's email could get it "verified" by the victim clicking the link,
+   * which would defeat the Google-link pre-takeover defence in loginWithGoogle.
+   */
+  async verifyEmail(userId: string, token: string, meta: ClientMeta): Promise<void> {
+    await this.limitTokenSubmit(meta);
+    await this.prisma.$transaction(async (tx) => {
+      await this.userTokens.consume(token, UserTokenType.EMAIL_VERIFY, tx, userId);
+      // Keep the first verification time if the user was verified another way meanwhile.
+      await tx.user.updateMany({
+        where: { id: userId, emailVerifiedAt: null },
+        data: { emailVerifiedAt: new Date() },
+      });
+    });
+  }
+
+  /**
+   * Always succeeds from the caller's view so the response does not reveal whether the
+   * email is registered. The email is queued without awaiting to keep timing uniform.
+   */
+  async forgotPassword(email: string, meta: ClientMeta): Promise<void> {
+    await this.rateLimiter.consume(
+      `forgot-ip:${meta.ip ?? 'unknown'}`,
+      FORGOT_PASSWORD_IP_LIMIT.limit,
+      FORGOT_PASSWORD_IP_LIMIT.windowSeconds,
+    );
+    await this.rateLimiter.consume(
+      `forgot-email:${email}`,
+      FORGOT_PASSWORD_EMAIL_LIMIT.limit,
+      FORGOT_PASSWORD_EMAIL_LIMIT.windowSeconds,
+    );
+    void this.accountEmails.trySend('reset-password', async () => {
+      const user = await this.prisma.user.findUnique({ where: { email } });
+      if (user?.isActive) await this.accountEmails.sendPasswordReset(user);
+    });
+  }
+
+  /** Sets a new password, proves email ownership and signs out every device. */
+  async resetPassword(input: ResetPasswordInput, meta: ClientMeta): Promise<void> {
+    await this.limitTokenSubmit(meta);
+    const passwordHash = await this.passwords.hash(input.password);
+    await this.prisma.$transaction(async (tx) => {
+      const userId = await this.userTokens.consume(input.token, UserTokenType.PASSWORD_RESET, tx);
+      await this.setPasswordAndVerify(tx, userId, passwordHash);
+    });
+  }
+
+  /** Invited doctor sets the first password (SYSTEM_DESIGN 10.4). */
+  async acceptInvite(input: AcceptInviteInput, meta: ClientMeta): Promise<void> {
+    await this.limitTokenSubmit(meta);
+    const passwordHash = await this.passwords.hash(input.password);
+    await this.prisma.$transaction(async (tx) => {
+      const userId = await this.userTokens.consume(input.token, UserTokenType.INVITE, tx);
+      await this.setPasswordAndVerify(tx, userId, passwordHash);
+    });
+  }
+
+  /** Shared by reset and invite: new password, email proven, every old session ended. */
+  private async setPasswordAndVerify(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    // Throwing rolls back the transaction, so the token stays unused.
+    if (!user.isActive) throw accountDisabled();
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash,
+        // The link arrived in the inbox, which proves ownership of the email.
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        tokenVersion: { increment: 1 },
+      },
+    });
+    await this.tokens.revokeAllForUser(userId, tx);
+  }
+
+  private limitTokenSubmit(meta: ClientMeta): Promise<void> {
+    return this.rateLimiter.consume(
+      `token-submit:${meta.ip ?? 'unknown'}`,
+      TOKEN_SUBMIT_LIMIT.limit,
+      TOKEN_SUBMIT_LIMIT.windowSeconds,
+    );
   }
 
   async login(input: LoginInput, meta: ClientMeta): Promise<AuthResult> {
@@ -170,7 +289,7 @@ export class AuthService {
   }
 
   private async startSession(user: User, meta: ClientMeta): Promise<AuthResult> {
-    const refresh = await this.tokens.issueRefreshToken(user.id, meta);
+    const refresh = await this.tokens.issueRefreshToken(user, meta);
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return { body: this.buildResponse(user), refresh };
   }

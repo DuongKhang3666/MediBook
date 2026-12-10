@@ -87,10 +87,16 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Auth endpoints that create or end sessions never trigger a refresh-and-retry. */
+const AUTHENTICATED_AUTH_PATHS = new Set(['/auth/verify-email/resend']);
+function isSessionEndpoint(path: string): boolean {
+  return path.startsWith('/auth/') && !AUTHENTICATED_AUTH_PATHS.has(path);
+}
+
 /** Calls `/api/v1{path}` and returns the `data` field of the response envelope. */
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   let res = await send(path, options);
-  if (res.status === 401 && accessToken !== null && !path.startsWith('/auth/')) {
+  if (res.status === 401 && accessToken !== null && !isSessionEndpoint(path)) {
     const session = await refreshSession();
     if (!session) {
       sessionExpiredListeners.forEach((listener) => listener());

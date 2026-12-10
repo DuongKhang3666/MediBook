@@ -1,0 +1,37 @@
+{
+  "name": "@medibook/emails",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "preview": "tsc -p tsconfig.build.json && node -e \"require('./dist').renderEmail('verify-email',{fullName:'An',verifyUrl:'http://localhost/verify-email?token=demo',expiresInHours:24}).then(m=>console.log(m.subject))\"",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@react-email/components": "^1.0.12",
+    "@react-email/render": "^2.3.1",
+    "react": "^19.1.10"
+  },
+  "devDependencies": {
+    "@medibook/eslint-config": "workspace:*",
+    "@medibook/tsconfig": "workspace:*",
+    "@types/react": "^19.1.0",
+    "eslint": "^9.39.5",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

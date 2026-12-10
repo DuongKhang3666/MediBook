@@ -20,6 +20,7 @@ describe('TokenService', () => {
     id: 'rt1',
     userId: 'u1',
     familyId: 'fam',
+    tokenVersion: 3,
     expiresAt: new Date(Date.now() + 60_000),
     revokedAt: null,
     user: activeUser,
@@ -46,7 +47,7 @@ describe('TokenService', () => {
   });
 
   it('stores only the SHA-256 of a refresh token', async () => {
-    const issued = await service.issueRefreshToken('u1', { ip: '::1' });
+    const issued = await service.issueRefreshToken({ id: 'u1', tokenVersion: 0 }, { ip: '::1' });
     const data = prisma.refreshToken.create.mock.calls[0][0].data;
     expect(data.tokenHash).toBe(TokenService.hash(issued.token));
     expect(data.tokenHash).not.toBe(issued.token);
@@ -63,6 +64,16 @@ describe('TokenService', () => {
       data: { revokedAt: expect.any(Date), replacedBy: 'rt2' },
     });
     expect(result.user).toBe(activeUser);
+  });
+
+  it('rejects tokens issued before a password change and revokes their family', async () => {
+    prisma.refreshToken.findUnique.mockResolvedValue(stored({ tokenVersion: 2 }));
+    await expect(service.rotate('raw', {})).rejects.toMatchObject({ code: ErrorCode.UNAUTHORIZED });
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'fam', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
   });
 
   it('rejects unknown and expired tokens', async () => {

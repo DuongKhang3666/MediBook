@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { useAuth } from '../auth-provider';
 import { ROLE_LABEL } from '../role-home';
+import { EmailVerificationBanner } from './email-verification-banner';
 import { RoleGate } from './role-gate';
 
 export interface NavItem {
@@ -27,6 +28,7 @@ export function AppShell({
     <RoleGate roles={roles}>
       <div className="min-h-screen">
         <ShellHeader nav={nav} />
+        <EmailVerificationBanner />
         <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
       </div>
     </RoleGate>

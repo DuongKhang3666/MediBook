@@ -1,0 +1,33 @@
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { renderEmail } from '@medibook/emails';
+import { type Job } from 'bullmq';
+import { MailSender } from '../../infra/mail/mail-sender';
+import { NotificationJob, QueueName } from '../../infra/queue/queue.constants';
+import { type SendEmailJobData } from './email-queue.service';
+
+/** Consumer of the `notification` queue; dispatches by job name. */
+@Processor(QueueName.NOTIFICATION)
+export class NotificationProcessor extends WorkerHost {
+  private readonly logger = new Logger(NotificationProcessor.name);
+
+  constructor(private readonly mail: MailSender) {
+    super();
+  }
+
+  async process(job: Job): Promise<void> {
+    switch (job.name) {
+      case NotificationJob.SEND_EMAIL:
+        return this.sendEmail(job as Job<SendEmailJobData>);
+      default:
+        this.logger.warn(`Unknown job "${job.name}" (${job.id ?? '-'})`);
+    }
+  }
+
+  private async sendEmail(job: Job<SendEmailJobData>): Promise<void> {
+    const { template, to, props } = job.data;
+    const message = await renderEmail(template, props);
+    await this.mail.send({ to, ...message });
+    this.logger.log(`Sent ${template} email (job ${job.id ?? '-'})`);
+  }
+}

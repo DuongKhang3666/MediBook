@@ -49,6 +49,11 @@ export function LoginForm() {
           error={errors.password?.message}
           {...register('password')}
         />
+        <div className="-mt-2 text-right text-sm">
+          <Link href="/forgot-password" className="text-brand-600 hover:underline">
+            Quên mật khẩu?
+          </Link>
+        </div>
         <Button type="submit" loading={isSubmitting} className="w-full">
           Đăng nhập
         </Button>

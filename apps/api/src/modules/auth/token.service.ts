@@ -59,7 +59,7 @@ export class TokenService {
 
   /** Starts a new family (login) or continues one (rotation). */
   async issueRefreshToken(
-    userId: string,
+    user: Pick<User, 'id' | 'tokenVersion'>,
     meta: ClientMeta,
     familyId: string = randomBytes(16).toString('hex'),
     db: Db = this.prisma,
@@ -68,9 +68,10 @@ export class TokenService {
     const expiresAt = new Date(Date.now() + this.refreshTtlMs);
     const row = await db.refreshToken.create({
       data: {
-        userId,
+        userId: user.id,
         tokenHash: TokenService.hash(token),
         familyId,
+        tokenVersion: user.tokenVersion,
         expiresAt,
         userAgent: meta.userAgent?.slice(0, 512),
         ip: meta.ip,
@@ -103,10 +104,16 @@ export class TokenService {
       await this.revokeFamily(existing.familyId);
       throw new AppException(ErrorCode.ACCOUNT_DISABLED, HttpStatus.FORBIDDEN, 'Account disabled');
     }
+    // Issued before a password change/reset: that session was ended. Also closes the race
+    // where a rotation commits a new token just after revokeAllForUser ran.
+    if (existing.tokenVersion !== existing.user.tokenVersion) {
+      await this.revokeFamily(existing.familyId);
+      throw invalidRefreshToken();
+    }
 
     try {
       const refresh = await this.prisma.$transaction(async (tx) => {
-        const next = await this.issueRefreshToken(existing.userId, meta, existing.familyId, tx);
+        const next = await this.issueRefreshToken(existing.user, meta, existing.familyId, tx);
         const { count } = await tx.refreshToken.updateMany({
           where: { id: existing.id, revokedAt: null },
           data: { revokedAt: new Date(), replacedBy: next.id },

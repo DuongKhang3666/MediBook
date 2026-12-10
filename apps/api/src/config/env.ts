@@ -70,10 +70,35 @@ export type Env = z.infer<typeof envSchema>;
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
-    const issues = result.error.issues
-      .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
-      .join('\n');
-    throw new Error(`Invalid environment variables:\n${issues}`);
+    throw new Error(`Invalid environment variables:\n${formatIssues(result.error.issues)}`);
+  }
+  const problems = productionProblems(raw, result.data);
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid environment variables:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+    );
   }
   return result.data;
+}
+
+function formatIssues(issues: z.core.$ZodIssue[]): string {
+  return issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+}
+
+/**
+ * Settings whose dev defaults are unsafe in production. TRUST_PROXY decides which
+ * X-Forwarded-For hops Express believes; rate limits key on req.ip, so it must be
+ * set explicitly to the real hop count (e.g. "2" for Vercel rewrite -> Railway edge).
+ * "true" trusts every hop and lets clients spoof their IP.
+ */
+function productionProblems(raw: Record<string, unknown>, env: Env): string[] {
+  if (env.NODE_ENV !== 'production') return [];
+  const problems: string[] = [];
+  const trustProxy = typeof raw.TRUST_PROXY === 'string' ? raw.TRUST_PROXY.trim() : '';
+  if (trustProxy === '') {
+    problems.push('TRUST_PROXY: required in production (number of proxy hops in front of the API)');
+  } else if (trustProxy === 'true') {
+    problems.push('TRUST_PROXY: "true" trusts every hop and allows IP spoofing; use a hop count');
+  }
+  return problems;
 }

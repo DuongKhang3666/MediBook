@@ -30,4 +30,20 @@ describe('validateEnv', () => {
   it('rejects a short JWT secret', () => {
     expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(/JWT_ACCESS_SECRET/);
   });
+
+  describe('production', () => {
+    const prod = { ...base, NODE_ENV: 'production' };
+
+    it('requires TRUST_PROXY to be set explicitly', () => {
+      expect(() => validateEnv(prod)).toThrow(/TRUST_PROXY: required in production/);
+    });
+
+    it('rejects TRUST_PROXY=true', () => {
+      expect(() => validateEnv({ ...prod, TRUST_PROXY: 'true' })).toThrow(/IP spoofing/);
+    });
+
+    it('accepts a hop count', () => {
+      expect(validateEnv({ ...prod, TRUST_PROXY: '2' }).TRUST_PROXY).toBe('2');
+    });
+  });
 });

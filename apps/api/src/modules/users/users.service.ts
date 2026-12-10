@@ -5,6 +5,7 @@ import {
   ErrorCode,
   type UpdateMeInput,
 } from '@medibook/shared';
+import { UserTokenType } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { RateLimiterService } from '../../common/rate-limit/rate-limiter.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
@@ -63,6 +64,10 @@ export class UsersService {
         data: { passwordHash, tokenVersion: { increment: 1 } },
       });
       await this.tokens.revokeAllForUser(userId, tx);
+      // A reset link requested earlier must not undo the change.
+      await tx.userToken.deleteMany({
+        where: { userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+      });
     });
   }
 }
