@@ -13,3 +13,11 @@ onlyBuiltDependencies:
   - prisma
   - sharp
   - unrs-resolver
+
+# Patched versions of transitive dependencies flagged by `pnpm audit --prod` (CI fails on high).
+# Drop an entry once the parent package ships the fix itself.
+overrides:
+  'engine.io-client>ws': '>=8.23.0 <9'
+  'next>postcss': '>=8.5.18 <9'
+  '@prisma/config>effect': '>=3.22.1 <4'
+  '@prisma/config>deepmerge-ts': '>=8.0.0 <9'

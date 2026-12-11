@@ -24,6 +24,7 @@ import { HoldService } from '../booking/hold.service';
 import { AppointmentCancellationService } from './appointment-cancellation.service';
 import { AppointmentsService } from './appointments.service';
 import { CancelActor } from './cancellation-policy';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 const meta = z.object({ page: z.number(), pageSize: z.number(), total: z.number() });
 
@@ -46,6 +47,7 @@ export class AppointmentsController {
     private readonly cancellation: AppointmentCancellationService,
   ) {}
 
+  @RateLimit({ name: 'hold', limit: 10, windowSeconds: 60 })
   @Post('hold')
   @Roles(Role.PATIENT)
   @HttpCode(201)
@@ -79,6 +81,7 @@ export class AppointmentsController {
     return this.appointments.listMine(user, query);
   }
 
+  @RateLimit({ name: 'cancel', limit: 10, windowSeconds: 60 })
   @Post(':id/cancel')
   @Roles(Role.PATIENT)
   @HttpCode(200)

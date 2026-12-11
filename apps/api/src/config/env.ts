@@ -27,6 +27,10 @@ export const envSchema = z.object({
   RUN_WORKER_IN_API: z.stringbool().default(false),
   // Express "trust proxy" value: which hops may set X-Forwarded-For (rate limits key on req.ip).
   TRUST_PROXY: z.string().default('loopback'),
+  // Global per-IP limit (SYSTEM_DESIGN 14); routes with @RateLimit add a per-user limit.
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(100),
+  // pino level; unset = info (silent when NODE_ENV=test).
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_TTL: z

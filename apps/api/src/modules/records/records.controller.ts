@@ -21,6 +21,7 @@ import { type AuthPrincipal } from '../../common/auth/auth-principal';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RecordsService } from './records.service';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 class UploadUrlRequestDto extends createZodDto(recordUploadUrlRequestSchema) {}
 class UploadUrlEnvelopeDto extends createZodDto(
@@ -39,6 +40,7 @@ class DownloadEnvelopeDto extends createZodDto(z.object({ data: downloadUrlRespo
 export class PatientRecordsController {
   constructor(private readonly records: RecordsService) {}
 
+  @RateLimit({ name: 'record-upload', limit: 20, windowSeconds: 60 })
   @Post('upload-url')
   @ApiOperation({ summary: 'Xin URL tải hồ sơ y tế lên (PDF/JPG/PNG, tối đa 10MB)' })
   @ApiCreatedResponse({ type: UploadUrlEnvelopeDto })
@@ -118,6 +120,7 @@ export class DoctorRecordsController {
     return { data: await this.records.doctorDownloadUrl(user.id, id, { ip: req.ip }) };
   }
 
+  @RateLimit({ name: 'record-upload', limit: 20, windowSeconds: 60 })
   @Post('appointments/:id/records/upload-url')
   @ApiOperation({ summary: 'Xin URL đính kèm tệp vào lịch khám' })
   @ApiCreatedResponse({ type: UploadUrlEnvelopeDto })

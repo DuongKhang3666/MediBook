@@ -6,6 +6,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { Public } from '../../common/decorators/public.decorator';
 import { PaymentWebhooksService } from './payment-webhooks.service';
 import { stripeWebhookReply } from './providers/stripe/stripe-mapping';
+import { SkipRateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 @ApiTags('payments')
 @Controller('payments/stripe')
@@ -17,6 +18,8 @@ export class StripeController {
    * Verified on the raw request bytes (`NestFactory.create(..., { rawBody: true })`).
    * 200 handled/duplicate/ignored · 400 bad signature or amount mismatch · 500 retry.
    */
+  // Own limiter per (IP, provider) in PaymentWebhooksService; gateways retry in bursts.
+  @SkipRateLimit()
   @Post('webhook')
   @Public()
   @HttpCode(200)

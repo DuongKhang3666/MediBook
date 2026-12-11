@@ -1,0 +1,14 @@
+# One origin for everything (SYSTEM_DESIGN 10.2): API and Socket.IO go straight to the API,
+# every other path to Next.js. Caddy obtains and renews the TLS certificate for {$DOMAIN}.
+{$DOMAIN} {
+	encode zstd gzip
+
+	@api path /api/* /socket.io/*
+	handle @api {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

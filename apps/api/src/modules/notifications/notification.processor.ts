@@ -6,6 +6,7 @@ import { MailSender } from '../../infra/mail/mail-sender';
 import { NotificationJob, QueueName } from '../../infra/queue/queue.constants';
 import { AppointmentNotificationsHandler } from './appointment-notifications.handler';
 import { type SendEmailJobData } from './email-queue.service';
+import { EventRepairService } from './event-repair.service';
 import { type DomainEventJobData, type ReminderJobData } from './notification-events';
 
 /** Consumer of the `notification` queue; dispatches by job name. */
@@ -16,6 +17,7 @@ export class NotificationProcessor extends WorkerHost {
   constructor(
     private readonly mail: MailSender,
     private readonly handler: AppointmentNotificationsHandler,
+    private readonly repairs: EventRepairService,
   ) {
     super();
   }
@@ -28,6 +30,9 @@ export class NotificationProcessor extends WorkerHost {
         return this.handler.handle((job as Job<DomainEventJobData>).data);
       case NotificationJob.REMINDER:
         return this.handler.remind((job as Job<ReminderJobData>).data);
+      case NotificationJob.REPAIR_EVENTS:
+        await this.repairs.repair();
+        return;
       default:
         this.logger.warn(`Unknown job "${job.name}" (${job.id ?? '-'})`);
     }

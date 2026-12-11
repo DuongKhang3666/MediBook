@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConditionalModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { IpRateLimitGuard, RouteRateLimitGuard } from './common/rate-limit/rate-limit.guards';
+import { RateLimitModule } from './common/rate-limit/rate-limit.module';
+import { LoggingModule } from './infra/logging/logging.module';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -33,6 +36,8 @@ import { UsersModule } from './modules/users/users.module';
 @Module({
   imports: [
     AppConfigModule,
+    LoggingModule,
+    RateLimitModule,
     PrismaModule,
     RedisModule,
     QueueModule,
@@ -66,8 +71,10 @@ import { UsersModule } from './modules/users/users.module';
     { provide: APP_PIPE, useClass: ZodValidationPipe },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     // Order matters: authenticate first, then check roles (SYSTEM_DESIGN 10.4).
+    { provide: APP_GUARD, useClass: IpRateLimitGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: RouteRateLimitGuard },
   ],
 })
 export class AppModule {}

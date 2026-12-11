@@ -969,6 +969,7 @@ interface PaymentProviderAdapter {
 | Queue | Job | Kích hoạt | jobId (idempotent) | Ghi chú |
 |---|---|---|---|---|
 | `booking` | `expire-hold` | Delay `HOLD_TTL + GRACE` sau khi hold | `expire-{apptId}` | Remove khi confirm hoặc cancel |
+| `notification` | `repair-events` | Repeatable mỗi 10 phút | `repair-events-every-10m` | Lưới an toàn cho publish sau commit: lịch xác nhận/huỷ trong 24h (cũ hơn 2 phút) mà bệnh nhân chưa có thông báo thì publish lại sự kiện (idempotent nhờ jobId + dedupeKey) |
 | `booking` | `generate-slots` | Repeatable 00:10 hằng ngày | `generate-slots:{yyyyMMdd}` | Sinh tiếp tới N+30 ngày, huỷ lịch bị ngày nghỉ đè, quét no-show bị lỡ |
 | `booking` | `regenerate-doctor-slots` | Bác sĩ sửa lịch mẫu hoặc ngày nghỉ, admin đổi hồ sơ/khoá bác sĩ | `regen:{doctorId}:{ts}` | Sau khi sinh lại thì huỷ lịch bị ngày nghỉ đè |
 | `booking` | `mark-no-show` | Delay tới `endAt + 30'` | `noshow-{apptId}` | |
@@ -1244,14 +1245,14 @@ app/
 | Mật khẩu | `argon2id`; tối thiểu 8 ký tự; giới hạn đăng nhập sai |
 | Token | Mục 10.1; secret ≥ 32 byte; không log token |
 | CSRF | Refresh cookie dùng `SameSite=Lax`; endpoint `/auth/refresh` và `/auth/logout` còn kiểm tra header `Origin` |
-| Rate limit | `@nestjs/throttler` với Redis storage: login 5/phút/(IP+email), register 3/phút/IP, hold 10/phút/user, mặc định 100/phút/IP |
+| Rate limit | Bộ đếm cửa sổ cố định trong Redis (`RateLimiterService`, dùng chung mọi instance). Guard toàn cục chạy **trước** xác thực: `RATE_LIMIT_PER_MINUTE` (mặc định 100)/phút/IP, miễn cho `/health`, IPN/webhook (có giới hạn riêng 120/phút/(IP+cổng)) và Bull Board (10 lần sai/phút/IP, kiểm tra trước khi so mật khẩu). `@RateLimit` theo user sau xác thực: hold 10/phút, huỷ lịch 10/phút, đánh giá 5/phút, xin URL tải hồ sơ 20/phút, admin hoàn tiền 10/phút. Ngoài ra: login 5/phút/(IP+email), register 3/phút/IP, đổi mật khẩu 5/phút/user. Guard **fail-open** khi Redis lỗi hoặc không trả lời trong 250ms (API vẫn phục vụ, ghi cảnh báo) |
 | HTTP | `helmet`, CORS whitelist (chỉ domain FE), giới hạn body 1MB (trừ webhook) |
 | Input | Zod ở mọi endpoint; Prisma tham số hoá, `$queryRaw` dùng tagged template (không nối chuỗi) |
 | Thanh toán | Verify chữ ký, so số tiền, idempotent, đối soát; có thể whitelist IP của VNPay cho IPN |
 | Dữ liệu y tế | Bucket private, presigned 5 phút, kiểm tra quyền theo quan hệ, ghi audit log mọi lượt xem |
-| Log | `pino` redact `authorization`, `cookie`, `password`, `*.token`, `vnp_SecureHash`, `signature` |
+| Log | `nestjs-pino`: log request chỉ gồm method, **đường dẫn không có query string**, IP, status (không header, không body), vì query có thể chứa token một lần hoặc chữ ký cổng. Redact thêm `*.password`, `*.token`, `*.accessToken`, `*.refreshToken`, `*.signature`, `*.vnp_SecureHash` cho log của ứng dụng |
 | Secret | Chỉ nằm trong biến môi trường; `.env` đưa vào `.gitignore`; repo chỉ có `.env.example` |
-| Phụ thuộc | Dependabot, `pnpm audit` trong CI |
+| Phụ thuộc | Dependabot; CI chạy `pnpm audit --prod --audit-level high` (lỗ hổng high/critical làm hỏng build; vá dependency gián tiếp bằng `overrides` trong `pnpm-workspace.yaml`) |
 
 ---
 
@@ -1275,7 +1276,7 @@ app/
 | **Concurrency** | Testcontainers | **100 request hold đồng thời cùng slot → đúng 1 lần 201, 99 lần 409**; 2 IPN trùng nhau → xử lý 1 lần; flush Redis giữa chừng → vẫn không double-booking; IPN đến sau khi hết hạn và slot đã mất → payment `REFUND_PENDING` |
 | E2E API | Supertest | Luồng đầy đủ theo vai trò, kiểm tra phân quyền (patient A không đọc được lịch của patient B) |
 | Unit/Component (FE) | Vitest + Testing Library | Form, hook socket patch cache, đồng hồ đếm ngược |
-| E2E (FE) | Playwright | Đăng ký → đặt lịch → thanh toán (mock IPN) → thấy lịch CONFIRMED; **2 trình duyệt: A giữ slot thì B thấy slot xám trong < 1s** |
+| E2E (FE) | Playwright (`apps/web/e2e`) | Đăng ký → đặt lịch → thanh toán VNPay (chặn trang VNPay, tự ký IPN bằng merchant giả chỉ dành cho test) → thấy lịch "Đã xác nhận"; **2 trình duyệt: A giữ slot thì B thấy slot xám trong < 1s**. Tự khởi động API (cổng 4100, worker trong API) và web build riêng (`.next-e2e`, cổng 3100), không đụng `pnpm dev` |
 | Tải (tuỳ chọn) | k6 | 200 người dùng ảo tranh 20 slot, đo p95 và xác nhận không double-booking |
 
 Mục tiêu coverage: ≥ 80% cho `booking`, `payments`, `auth`. Các module còn lại không đặt chỉ tiêu cứng.
@@ -1318,7 +1319,7 @@ Dev thường chỉ chạy `docker compose up -d postgres redis mailpit`, còn `
 | Thành phần | Nơi | Cách |
 |---|---|---|
 | Web | Vercel | Git integration, Root Directory `apps/web`; preview deploy cho mỗi PR |
-| API + Worker | Railway / Render / VPS | Railway/Render: build từ `docker/Dockerfile.api`, hai service (api, worker), pre-deploy command `prisma migrate deploy`. VPS: workflow `deploy-api.yml` build image, push lên GHCR, SSH vào máy chạy `docker compose -f docker-compose.prod.yml pull && up -d`, Caddy lo TLS |
+| API + Worker | VPS (đang hỗ trợ, xem `docs/DEPLOY.md`) / Railway / Render (chưa hỗ trợ: vấn đề `TRUST_PROXY`) | Railway/Render: build từ `docker/Dockerfile.api`, hai service (api, worker), pre-deploy command `prisma migrate deploy`. VPS: workflow `deploy-api.yml` build image, push lên GHCR, SSH vào máy chạy `docker compose -f docker-compose.prod.yml pull && up -d`, Caddy lo TLS |
 | Postgres | Neon / Supabase / Railway | |
 | Redis | Railway Redis / VPS | Nên tránh Redis tính tiền theo số lệnh (như Upstash) cho BullMQ vì worker gửi lệnh liên tục |
 
@@ -1347,6 +1348,8 @@ REDIS_URL=redis://localhost:6379
 CLINIC_TIMEZONE=Asia/Ho_Chi_Minh
 BOOKING_HOLD_TTL_SECONDS=600
 CANCEL_FULL_REFUND_HOURS=24                # bệnh nhân huỷ trước >= N giờ thì hoàn 100%
+RATE_LIMIT_PER_MINUTE=100                  # giới hạn chung mỗi IP mỗi phút
+LOG_LEVEL=info                             # silent khi NODE_ENV=test
 BOOKING_HOLD_GRACE_SECONDS=120
 BOOKING_MIN_LEAD_MINUTES=30
 BOOKING_OPEN_DAYS=30

@@ -5,11 +5,13 @@ import type Redis from 'ioredis';
 import { Public } from '../../common/decorators/public.decorator';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { REDIS } from '../../infra/redis/redis.module';
+import { SkipRateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 type CheckResult = 'up' | 'down';
 
 @ApiTags('health')
 @Public()
+@SkipRateLimit()
 @Controller('health')
 export class HealthController {
   constructor(

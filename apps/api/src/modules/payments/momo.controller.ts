@@ -11,6 +11,7 @@ import { PaymentWebhooksService } from './payment-webhooks.service';
 import { PaymentsService } from './payments.service';
 import { momoIpnReply } from './providers/momo/momo-codes';
 import { rawQuery } from './raw-query';
+import { SkipRateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 class PaymentEnvelopeDto extends createZodDto(z.object({ data: paymentSchema })) {}
 
@@ -26,6 +27,8 @@ export class MomoController {
    * IPN (server-to-server, JSON). 204 when handled, duplicates included; 400 bad signature or
    * amount mismatch; 404 unknown order; 500 unexpected error (see momoIpnReply).
    */
+  // Own limiter per (IP, provider) in PaymentWebhooksService; gateways retry in bursts.
+  @SkipRateLimit()
   @Post('ipn')
   @Public()
   @HttpCode(204)

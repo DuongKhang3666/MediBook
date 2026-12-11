@@ -1,127 +1,161 @@
 # MediBook
 
+Hệ thống đặt lịch khám phòng khám realtime, có giữ chỗ tạm và thanh toán online.
+
 [![CI](https://github.com/DuongKhang3666/MediBook/actions/workflows/ci.yml/badge.svg)](https://github.com/DuongKhang3666/MediBook/actions/workflows/ci.yml)
 
-MediBook là hệ thống đặt lịch khám cho một phòng khám đa chuyên khoa. Bệnh nhân chọn bác sĩ, chọn khung giờ, giữ chỗ tạm trong lúc thanh toán trực tuyến, rồi nhận xác nhận và nhắc lịch qua email. Dự án được xây dựng như một bài tập full-stack, tập trung vào bài toán khó nhất của đặt lịch: nhiều người cùng nhìn và cùng bấm vào một khung giờ, nhưng chỉ một người được giữ chỗ và chỉ một lịch hẹn được xác nhận.
+Stack: Next.js + NestJS + PostgreSQL/Prisma + Redis/BullMQ + Socket.IO + VNPay/MoMo/Stripe. Monorepo pnpm + Turborepo.
 
-> **Trạng thái:** đang phát triển. Hiện mới hoàn thành Phase 0 (nền móng). Các tính năng nổi bật bên dưới là kế hoạch, xem [Lộ trình](#lộ-trình).
+**Demo:** (sắp có)
 
-## Công nghệ
-
-- **Frontend:** Next.js 15 (App Router), TanStack Query, shadcn/ui
-- **Backend:** NestJS 11, Zod (validate dùng chung), Swagger
-- **Dữ liệu:** PostgreSQL 16 với Prisma 6
-- **Hàng đợi và cache:** Redis 7 với BullMQ
-- **Realtime:** Socket.IO, dùng Redis adapter khi chạy nhiều instance
-- **Thanh toán:** VNPay, MoMo, Stripe (chế độ sandbox và test)
-- **Công cụ:** pnpm + Turborepo, Docker, GitHub Actions
-
-## Điểm kỹ thuật nổi bật (kế hoạch)
-
-- **Giữ chỗ realtime:** khi người dùng chọn một khung giờ, slot được giữ tạm trong Redis (mặc định 10 phút). Những người khác thấy slot đổi trạng thái gần như tức thì qua Socket.IO mà không cần tải lại trang.
-- **Chống double-booking ba lớp:** kiểm tra trong Redis khi giữ chỗ, điều kiện cập nhật (conditional update) trong PostgreSQL khi xác nhận, và ràng buộc unique `(doctorId, startAt)` ở tầng cơ sở dữ liệu. Mục tiêu: 100 request đồng thời vào cùng một slot chỉ có đúng một thành công.
-- **Thanh toán an toàn và idempotent:** chỉ callback server-to-server (IPN, webhook) được xác nhận thanh toán. Chữ ký được kiểm tra ở mọi callback, các job và callback có thể chạy lặp mà không tạo dữ liệu trùng, và có job đối soát định kỳ.
-- **Múi giờ:** dữ liệu lưu UTC, chỉ chuyển sang `Asia/Ho_Chi_Minh` khi sinh slot và hiển thị.
-
-Chi tiết thiết kế xem tại [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
-
-## Kiến trúc
-
-Hệ thống gồm frontend Next.js, API NestJS, worker BullMQ chạy tiến trình riêng, PostgreSQL, Redis và Mailpit cho email trong môi trường dev. Sơ đồ, luồng đặt lịch, mô hình dữ liệu và quyết định kỹ thuật được mô tả trong [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
-
-## Cấu trúc monorepo
-
-```
-MediBook/
-├─ apps/
-│  ├─ api/            # NestJS API + Prisma (schema, migrations, seed)
-│  └─ web/            # Next.js (App Router)
-├─ packages/
-│  ├─ shared/         # Zod schema và kiểu dùng chung giữa FE và BE
-│  ├─ tsconfig/       # cấu hình TypeScript dùng chung
-│  └─ eslint-config/  # cấu hình ESLint dùng chung
-├─ docker/              # Dockerfile cho stack đầy đủ
-├─ docs/                # SYSTEM_DESIGN.md và hướng dẫn theo mảng
-└─ docker-compose.yml
-```
-
-## Bắt đầu nhanh (clone mới)
-
-Yêu cầu: Node.js 24 (xem `.nvmrc`), Docker, và `corepack` (`corepack enable`).
-
-```bash
-# 1. Cài dependencies
-pnpm install
-
-# 2. Tạo file môi trường từ mẫu
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env.local
-
-# 3. Chạy PostgreSQL, Redis và Mailpit
-docker compose up -d postgres redis mailpit
-
-# 4. Áp dụng migration
-pnpm --filter api exec prisma migrate dev
-
-# 5. Nạp dữ liệu mẫu (chạy lại nhiều lần vẫn an toàn)
-pnpm --filter api exec prisma db seed
-
-# 6. Chạy môi trường dev
-pnpm dev
-```
-
-Sau khi `pnpm dev` chạy xong:
-
-| Dịch vụ | Địa chỉ |
-|---|---|
-| Web (Next.js) | http://localhost:3000 |
-| API | http://localhost:4000/api/v1 |
-| Swagger | http://localhost:4000/api/docs |
-| Health check | http://localhost:4000/api/v1/health |
-| Mailpit (xem email) | http://localhost:8025 |
+<!-- TODO: demo GIF: hai trình duyệt tranh nhau một khung giờ, bên A giữ slot và bên B thấy slot chuyển xám ngay lập tức -->
 
 ## Tài khoản demo
 
-Dữ liệu mẫu tạo 1 admin, 12 bác sĩ thuộc 8 chuyên khoa và 5 bệnh nhân. Các tài khoản dưới đây dùng chung mật khẩu `MediBook@123`. **Chỉ dùng cho môi trường dev và demo, không dùng cho production.**
+Chi tiết và danh sách đầy đủ xem tại [docs/DEPLOY.md](docs/DEPLOY.md#tài-khoản-demo). Các tài khoản chính:
 
-| Vai trò | Email | Ghi chú |
-|---|---|---|
-| Quản trị viên | `admin@medibook.local` | Quản lý danh mục, bác sĩ, thống kê |
-| Bác sĩ | `doctor1@medibook.local` | Nội tổng quát, phí khám 200.000đ |
-| Bệnh nhân | `patient1@medibook.local` | Có số thẻ BHYT |
+| Vai trò | Email |
+|---|---|
+| Admin | `admin@medibook.local` |
+| Bác sĩ | `doctor1@medibook.local` |
+| Bệnh nhân | `patient1@medibook.local` |
 
-Mật khẩu được đọc từ biến môi trường `SEED_DEMO_PASSWORD` khi chạy seed, không được ghi cứng trong mã nguồn.
+Mật khẩu chung là giá trị của biến `SEED_DEMO_PASSWORD`. Khi chạy local, giá trị mặc định là `MediBook@123` (xem `apps/api/.env.example`).
 
-## Lệnh thường dùng
+## Điểm nổi bật kỹ thuật
 
-```bash
-pnpm lint                          # ESLint toàn monorepo
-pnpm typecheck                     # TypeScript kiểm tra kiểu
-pnpm test                          # Unit test
-pnpm build                         # Build tất cả package
-pnpm --filter api test:e2e         # E2E API (cần postgres và redis đang chạy)
+- **Chống double-booking 3 lớp:** Redis `SET NX` giữ chỗ, partial unique index trong PostgreSQL và conditional update `AVAILABLE → BOOKED`. Có test đồng thời 100 request giữ cùng một slot: đúng 1 request thành công, 99 request nhận 409.
+- **Giữ chỗ tạm có TTL và thời gian ân hạn:** hold hết hạn sau 10 phút, có grace cho IPN đến trễ. Nếu xác nhận muộn mà slot đã mất hoặc bệnh nhân trùng giờ thì hệ thống tự hoàn tiền.
+- **Thanh toán đúng chuẩn:** chỉ IPN/webhook được đổi trạng thái thanh toán, xác thực chữ ký HMAC (VNPay, MoMo) và Stripe `constructEvent`, xử lý idempotent, có job đối soát định kỳ và hàng đợi hoàn tiền có retry.
+- **Realtime mở rộng được:** Socket.IO với Redis adapter; worker phát sự kiện qua redis-emitter; FE đồng bộ trực tiếp vào cache của TanStack Query.
+- **Xác thực an toàn:** access token ngắn hạn, refresh token rotation theo family và phát hiện reuse; refresh cookie `httpOnly` và kiểm tra `Origin`.
+- **Contract dùng chung:** schema Zod nằm trong `packages/shared`, FE và BE cùng import, không định nghĩa lại.
+- **Phát lại sự kiện bị thiếu:** job `repair-events` chạy định kỳ để bù các sự kiện có thể mất sau commit khi Redis lỗi.
+- **DevOps:** Docker multi-stage, CI với PostgreSQL và Redis thật, `pnpm audit` và Playwright E2E hai trình duyệt.
+
+## Tính năng theo vai trò
+
+**Bệnh nhân**
+- Đăng ký, đăng nhập (email hoặc Google), xác thực email, quên và đặt lại mật khẩu.
+- Tìm bác sĩ theo chuyên khoa, xem lưới khung giờ realtime, giữ chỗ và thanh toán qua VNPay, MoMo hoặc Stripe.
+- Xem lịch sắp tới và đã qua, huỷ lịch (hoàn 100% nếu huỷ trước giờ quy định), đánh giá bác sĩ sau khi khám.
+- Tải hồ sơ y tế lên bằng presigned URL.
+- Nhận thông báo trong ứng dụng và email kèm lịch `.ics`.
+
+**Bác sĩ**
+- Thiết lập lịch làm việc theo tuần, ngày nghỉ, hồ sơ và phí khám.
+- Xem lịch trong ngày, check-in, hoàn thành khám hoặc đánh dấu vắng mặt.
+
+**Admin**
+- Quản lý chuyên khoa, mời bác sĩ qua email, khoá hoặc mở tài khoản.
+- Quản lý lịch hẹn (huỷ hộ), theo dõi giao dịch cần xử lý và hoàn tiền thủ công.
+- Xem thống kê, nhật ký audit và hàng đợi job (Bull Board).
+
+## Kiến trúc
+
+```mermaid
+flowchart LR
+  U["Trình duyệt"] -->|HTTPS| W["Next.js web"]
+  W -->|rewrite /api/v1| A["NestJS API"]
+  U -->|WebSocket| A
+  A --> P[(PostgreSQL)]
+  A --> R[(Redis)]
+  K["NestJS worker (BullMQ)"] --> P
+  K --> R
+  A -->|tạo URL thanh toán| G["VNPay / MoMo / Stripe"]
+  G -->|IPN / webhook| A
+  K -->|email| M["SMTP / Resend"]
+  A -->|presigned URL| S[("S3 / R2 / MinIO")]
 ```
 
-## Chạy toàn bộ bằng Docker
+Thiết kế chi tiết xem tại [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), mục 3 (kiến trúc) và mục 6 (booking engine).
 
-```bash
-docker compose --profile full up -d --build
+```text
+MediBook/
+├── apps/
+│   ├── api/            NestJS: REST, Socket.IO, worker BullMQ, Prisma
+│   └── web/            Next.js App Router: UI cho 3 vai trò, Playwright E2E
+├── packages/
+│   ├── shared/         Zod schema và kiểu dùng chung FE/BE
+│   ├── emails/         Template email (React Email)
+│   ├── eslint-config/  Cấu hình ESLint dùng chung
+│   └── tsconfig/       Cấu hình TypeScript dùng chung
+├── docker/             Dockerfile và Caddyfile
+├── docs/               SYSTEM_DESIGN.md, DEPLOY.md, guides/
+└── docker-compose*.yml
 ```
 
-Lệnh này build và chạy API, worker và web trong container. Cần có `apps/api/.env` trước khi chạy.
+## Tech stack
 
-## Lộ trình
+| Mảng | Công nghệ |
+|---|---|
+| Frontend | Next.js 15, React 19, Tailwind CSS 4, TanStack Query 5, React Hook Form, Zod 4 |
+| Backend | NestJS 11, Prisma 6, Socket.IO 4, BullMQ 5, nestjs-pino, argon2 |
+| Dữ liệu | PostgreSQL 16, Redis 7 |
+| Thanh toán | VNPay (sandbox), MoMo (test), Stripe (test mode) |
+| Lưu trữ file | S3 tương thích (MinIO local, Cloudflare R2 khi deploy) |
+| Email | React Email, Mailpit (local), SMTP hoặc Resend |
+| Kiểm thử | Jest, Vitest, Testing Library, Playwright |
+| Công cụ | pnpm 10, Turborepo 2, TypeScript 5.9, Docker, GitHub Actions, Caddy |
 
-- [x] **Phase 0:** nền móng (monorepo, Docker, khung NestJS và Next.js, schema Prisma, seed, CI)
-- [ ] **Phase 1:** đăng ký, đăng nhập, Google OAuth, refresh token rotation, phân quyền theo vai trò
-- [ ] **Phase 2:** danh mục chuyên khoa, hồ sơ bác sĩ, lịch làm việc, job sinh slot
-- [ ] **Phase 3:** booking engine với giữ chỗ tạm, chống double-booking, realtime Socket.IO
-- [ ] **Phase 4:** thanh toán VNPay (IPN, đối soát, hoàn tiền), sau đó MoMo và Stripe
-- [ ] **Phase 5:** thông báo realtime, email, nhắc lịch, đánh dấu no-show
-- [ ] **Phase 6:** dashboard bác sĩ và admin, thống kê, hồ sơ y tế, đánh giá
-- [ ] **Phase 7:** E2E Playwright, rà soát bảo mật, triển khai demo, ảnh và GIF demo
+## Chạy local
+
+**Yêu cầu:** Node.js >= 22, Docker, pnpm (qua Corepack).
+
+```bash
+corepack enable
+pnpm install
+
+# Tạo file env từ mẫu
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+
+# Khởi động PostgreSQL, Redis, Mailpit và MinIO
+docker compose up -d postgres redis mailpit minio minio-init
+
+# Migrate và nạp dữ liệu mẫu
+pnpm --filter api exec prisma migrate deploy
+pnpm --filter api exec prisma db seed
+
+# Chạy web và api
+pnpm dev
+```
+
+Sau khi chạy:
+
+- Web: http://localhost:3000
+- API: http://localhost:4000 (Swagger: http://localhost:4000/api/docs)
+- Mailpit UI: http://localhost:8025
+- MinIO console: http://localhost:9001
+
+Thanh toán VNPay sandbox cần một URL công khai để nhận IPN. Trong môi trường local, dùng tunnel (ví dụ cloudflared) và đặt `API_PUBLIC_URL`. Xem [SYSTEM_DESIGN mục 17.4](docs/SYSTEM_DESIGN.md#174-môi-trường).
+
+## Kiểm thử
+
+```bash
+# Lint, typecheck và unit test
+pnpm lint && pnpm typecheck && pnpm test
+
+# Integration test API (cần PostgreSQL và Redis, đã seed)
+pnpm --filter api test:e2e
+
+# Browser E2E (Playwright)
+pnpm turbo run build --filter=api
+NEXT_DIST_DIR=.next-e2e API_INTERNAL_URL=http://localhost:4100 NEXT_PUBLIC_SOCKET_URL=http://localhost:4100 pnpm --filter web exec next build
+pnpm --filter web test:e2e
+```
+
+Playwright tự khởi động API ở cổng 4100 và web ở cổng 3100, không dùng chung với `pnpm dev`.
+
+## Triển khai
+
+Hệ thống có hai hướng triển khai: một VPS chạy `docker-compose.prod.yml` với Caddy lo TLS, hoặc Vercel cho web kết hợp Railway cho API và worker. Chi tiết các bước và biến môi trường xem tại [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Tài liệu
 
-- [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): thiết kế hệ thống đầy đủ (kiến trúc, mô hình dữ liệu, booking, thanh toán, bảo mật, DevOps)
-- [CLAUDE.md](CLAUDE.md): quy ước làm việc trong repo
+- [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): thiết kế hệ thống, mô hình dữ liệu, booking engine, thanh toán, realtime, bảo mật, kiểm thử.
+- [docs/DEPLOY.md](docs/DEPLOY.md): hướng dẫn triển khai và tài khoản demo.
+
+## Giấy phép
+
+Dự án cá nhân phục vụ mục đích học tập và CV.

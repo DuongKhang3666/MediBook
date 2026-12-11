@@ -7,6 +7,7 @@ import { type AuthPrincipal } from '../../common/auth/auth-principal';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ReviewsService } from './reviews.service';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 class CreateReviewDto extends createZodDto(createReviewSchema) {}
 class ReviewEnvelopeDto extends createZodDto(z.object({ data: myReviewSchema })) {}
@@ -16,6 +17,7 @@ class ReviewEnvelopeDto extends createZodDto(z.object({ data: myReviewSchema }))
 export class ReviewsController {
   constructor(private readonly reviews: ReviewsService) {}
 
+  @RateLimit({ name: 'review', limit: 5, windowSeconds: 60 })
   @Post(':id/review')
   @Roles(Role.PATIENT)
   @ApiOperation({ summary: 'Đánh giá bác sĩ sau buổi khám đã hoàn tất' })

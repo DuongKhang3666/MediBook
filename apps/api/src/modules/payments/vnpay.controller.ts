@@ -10,6 +10,7 @@ import { PaymentWebhooksService } from './payment-webhooks.service';
 import { PaymentsService } from './payments.service';
 import { type VnpayIpnReply, vnpayIpnReply } from './providers/vnpay/vnpay-codes';
 import { rawQuery } from './raw-query';
+import { SkipRateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 class PaymentEnvelopeDto extends createZodDto(z.object({ data: paymentSchema })) {}
 
@@ -26,6 +27,8 @@ export class VnpayController {
    * 00 ok · 01 order not found · 02 already confirmed · 04 invalid amount · 97 bad signature ·
    * 99 other error (VNPay retries 01/04/97/99).
    */
+  // Own limiter per (IP, provider) in PaymentWebhooksService; gateways retry in bursts.
+  @SkipRateLimit()
   @Get('ipn')
   @Public()
   @HttpCode(200)

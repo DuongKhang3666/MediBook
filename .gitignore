@@ -10,12 +10,15 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+!.env.prod.example
 
 *.log
 .DS_Store
 Thumbs.db
 
 playwright-report/
+test-results/
+.next-e2e/
 test-results/
 
 .claude/settings.local.json

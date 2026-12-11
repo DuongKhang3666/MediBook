@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from './config/config.module';
+import { LoggingModule } from './infra/logging/logging.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
@@ -12,6 +13,7 @@ import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
 @Module({
   imports: [
     AppConfigModule,
+    LoggingModule,
     PrismaModule,
     RedisModule,
     QueueModule,

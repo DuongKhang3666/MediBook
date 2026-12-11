@@ -14,7 +14,10 @@ import { fromZonedTime } from 'date-fns-tz';
 import { type AddressInfo } from 'node:net';
 import { io, type Socket as ClientSocket } from 'socket.io-client';
 import request from 'supertest';
+import type Redis from 'ioredis';
 import { AppModule } from '../src/app.module';
+import { RATE_LIMIT_PREFIX } from '../src/common/rate-limit/rate-limiter.service';
+import { REDIS } from '../src/infra/redis/redis.module';
 import { setupApp } from '../src/app.setup';
 import { PrismaService } from '../src/infra/prisma/prisma.service';
 import { jobId, noShowJobId, QueueName, refundJobId } from '../src/infra/queue/queue.constants';
@@ -25,6 +28,8 @@ import {
 } from '../src/modules/appointments/appointment-cancellation.service';
 import { generateAppointmentCode } from '../src/modules/booking/booking-ids';
 import { addDays, clinicDateOf, dayOfWeek } from '../src/modules/slots/slot-computation';
+import { EventRepairService } from '../src/modules/notifications/event-repair.service';
+import { NotificationEventsProducer } from '../src/modules/notifications/notification-events';
 import { SlotGenerationService } from '../src/modules/slots/slot-generation.service';
 import { TEST_EMAIL_DOMAIN, uniqueEmail } from './utils/auth-app';
 
@@ -193,6 +198,15 @@ describe('Appointment actions (e2e)', () => {
       });
     });
   }
+
+  // Per-user route limits (cancel 5/min, review 5/min) would trip this suite's repeated calls.
+  beforeEach(async () => {
+    const redis = app.get<Redis>(REDIS);
+    for (const pattern of [`${RATE_LIMIT_PREFIX}cancel:*`, `${RATE_LIMIT_PREFIX}review:*`]) {
+      const keys = await redis.keys(pattern);
+      if (keys.length > 0) await redis.del(...keys);
+    }
+  });
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -648,6 +662,54 @@ describe('Appointment actions (e2e)', () => {
       expect((await prisma.slot.findUniqueOrThrow({ where: { id: covered.slot.id } })).status).toBe(
         'BLOCKED',
       );
+    });
+  });
+  describe('repair of lost appointment events', () => {
+    it('re-publishes confirmed and cancelled facts that never produced a notice', async () => {
+      const repair = new EventRepairService(
+        prisma,
+        new NotificationEventsProducer(notificationQueue),
+        notificationQueue,
+      );
+      const at = (h: number) => new Date(Math.ceil((Date.now() + h * 60 * MIN) / MIN) * MIN);
+      const lost = await confirmed({ startAt: at(11) });
+      const handled = await confirmed({ startAt: at(13) });
+      const fresh = await confirmed({ startAt: at(15) });
+      const gone = await confirmed({ startAt: at(17) });
+      const past = new Date(Date.now() - 5 * MIN);
+      await prisma.appointment.updateMany({
+        where: { id: { in: [lost.id, handled.id, gone.id] } },
+        data: { confirmedAt: past },
+      });
+      await prisma.appointment.update({
+        where: { id: gone.id },
+        data: { status: 'CANCELLED', cancelledAt: past, cancelReason: 'x' },
+      });
+      await prisma.notification.create({
+        data: {
+          userId: patient.userId,
+          type: 'APPOINTMENT_CONFIRMED',
+          title: 't',
+          body: 'b',
+          dedupeKey: `appt-confirmed:${handled.id}:${patient.userId}`,
+        },
+      });
+      const ids = [lost, handled, fresh, gone].flatMap((a) => [
+        jobId('event', 'appointment-confirmed', a.id),
+        jobId('event', 'appointment-cancelled', a.id),
+      ]);
+      await Promise.all(ids.map((id) => notificationQueue.remove(id).catch(() => 0)));
+
+      await repair.repair();
+
+      const has = async (event: string, id: string) =>
+        (await notificationQueue.getJob(jobId('event', event, id))) !== undefined;
+      expect(await has('appointment-confirmed', lost.id)).toBe(true);
+      expect(await has('appointment-confirmed', handled.id)).toBe(false);
+      // Confirmed a moment ago: the normal publish still has time to run.
+      expect(await has('appointment-confirmed', fresh.id)).toBe(false);
+      expect(await has('appointment-cancelled', gone.id)).toBe(true);
+      await Promise.all(ids.map((id) => notificationQueue.remove(id).catch(() => 0)));
     });
   });
 });

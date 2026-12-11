@@ -32,6 +32,8 @@ export const NotificationJob = {
   DOMAIN_EVENT: 'domain-event',
   /** Delayed to startAt - 24h / - 2h (SYSTEM_DESIGN 9.1). */
   REMINDER: 'reminder',
+  /** Every 10 minutes: re-publishes confirmed/cancelled events lost between commit and enqueue. */
+  REPAIR_EVENTS: 'repair-events',
 } as const;
 
 export const BookingJob = {

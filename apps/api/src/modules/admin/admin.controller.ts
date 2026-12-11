@@ -52,6 +52,7 @@ import { type Actor, AdminCatalogService } from './admin-catalog.service';
 import { AdminPaymentsService } from './admin-payments.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminUsersService } from './admin-users.service';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
 
 const meta = z.object({ page: z.number(), pageSize: z.number(), total: z.number() });
 const envelope = <T extends z.ZodType>(schema: T) => z.object({ data: schema });
@@ -222,6 +223,7 @@ export class AdminController {
     return this.payments.list(query);
   }
 
+  @RateLimit({ name: 'admin-refund', limit: 10, windowSeconds: 60 })
   @Post('payments/:id/refund')
   @ApiOperation({ summary: 'Hoàn tiền thủ công' })
   @ApiCreatedResponse({ type: PaymentEnvelopeDto })

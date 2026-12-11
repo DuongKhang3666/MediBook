@@ -167,3 +167,14 @@ pnpm --filter web test:e2e
     - Huỷ muộn không hoàn: payment giữ `SUCCEEDED` với `failureReason = CANCELLED_LATE_NO_REFUND`, không bị liệt kê "cần xử lý".
     - So sánh `paidAt` (timestamp không múi giờ) qua `AT TIME ZONE 'UTC'`; bác sĩ bị khoá không bật được "nhận lịch".
   - Chưa làm: lịch `CONFIRMED` lệch do đổi lịch mẫu/thời lượng chỉ ghi log; lịch `CHECKED_IN` trong ngày nghỉ mới được giữ nguyên; không rate limit cho huỷ lịch và Bull Board (Phase 7).
+- [x] Phase 7: Hoàn thiện & triển khai (2026-12-11)
+  - Bảo mật: rate limit toàn cục theo IP (`RATE_LIMIT_PER_MINUTE`, mặc định 100, guard chạy trước xác thực) và `@RateLimit` theo user (hold 10, huỷ 10, đánh giá 5, URL tải hồ sơ 20, admin hoàn tiền 10 mỗi phút); `@SkipRateLimit` chỉ cho IPN/webhook và `/health`. Guard fail-open thật (`consumeOrSkip` bỏ qua sau 250ms nếu Redis treo). Bull Board: đủ 10 lần sai/phút/IP thì từ chối cả mật khẩu đúng.
+  - Log `nestjs-pino` (`LOG_LEVEL`, mặc định info, silent khi test): chỉ method + đường dẫn không query + IP client + status, không header/body; redact thêm token/mật khẩu/chữ ký.
+  - Thay outbox bằng job `repair-events` (queue `notification`, mỗi 10 phút): lịch xác nhận/huỷ trong 24h mà bệnh nhân chưa có thông báo thì publish lại (idempotent nhờ jobId + dedupeKey). Outbox thật vẫn là hướng mở rộng.
+  - `pnpm audit --prod --audit-level high` trong CI; nodemailer lên 10.x; vá dependency gián tiếp bằng `overrides` trong `pnpm-workspace.yaml` (bỏ khi gói cha đã vá).
+  - Playwright (`apps/web/e2e`): đặt lịch + thanh toán VNPay (chặn trang VNPay, tự ký IPN bằng merchant giả) và realtime 2 trình duyệt < 1s. Tự chạy API :4100 + web build riêng `.next-e2e` :3100; job `e2e` trong CI. Build web trước khi chạy local (xem README).
+  - Triển khai: `docker-compose.prod.yml` + `docker/Caddyfile` (một domain, chỉ Caddy mở 80/443, service `migrate` chạy trước API/worker), `.env.prod.example`, `docs/DEPLOY.md`. README và CHANGELOG (docs-seed).
+  - Quyết định sau review:
+    - **Chỉ hỗ trợ triển khai VPS.** Vercel + Railway để API nhận request qua 2 đường có số proxy khác nhau, `TRUST_PROXY` không đúng cho cả hai (giả IP vượt rate limit login). Hướng sửa ghi trong DEPLOY.md.
+    - Seed production chỉ qua SSH tunnel; mật khẩu Postgres dạng hex.
+  - Chưa làm (cần người dùng): deploy thật lên VPS + domain, GIF demo cho README, đối chiếu tài liệu MoMo trước khi bật MoMo thật. Socket.IO chưa có rate limit; job `repair-events` chưa retry job sự kiện đã fail hết lượt.
