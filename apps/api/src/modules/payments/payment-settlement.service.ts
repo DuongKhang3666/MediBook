@@ -3,6 +3,7 @@ import { AppointmentStatus, PaymentProvider, PaymentStatus, Prisma } from '@pris
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AppointmentLifecycleService } from '../booking/appointment-lifecycle.service';
 import { lockPatient } from '../booking/booking-locks';
+import { AdminAlertKind, AdminAlertsService } from '../notifications/admin-alerts.service';
 import { DomainEvent, NotificationEventsProducer } from '../notifications/notification-events';
 import { RealtimeEmitter } from '../realtime/realtime-emitter';
 import { Clock } from '../slots/clock';
@@ -64,6 +65,8 @@ interface TxOutcome {
   /** Post-commit work. */
   confirmedAppointmentId?: string;
   refund?: { paymentId: string; amount: number; reason: RefundReason };
+  /** Admin alert message: the payment was refunded at the gateway outside MediBook. */
+  externalRefundAlert?: string;
 }
 
 /** A paid payment: a second success report for it is a duplicate. */
@@ -98,6 +101,7 @@ export class PaymentSettlementService {
     private readonly jobs: PaymentJobsProducer,
     private readonly emitter: RealtimeEmitter,
     private readonly events: NotificationEventsProducer,
+    private readonly alerts: AdminAlertsService,
   ) {}
 
   async settle(
@@ -120,6 +124,13 @@ export class PaymentSettlementService {
     if (outcome.refund) {
       await this.enqueueRefund(outcome.refund);
       await this.events.publish({ event: DomainEvent.REFUND_REQUESTED, paymentId });
+    }
+    if (outcome.externalRefundAlert) {
+      await this.alerts.notifyAdmins(
+        AdminAlertKind.EXTERNAL_REFUND,
+        paymentId,
+        outcome.externalRefundAlert,
+      );
     }
     if (result.status === PaymentStatus.REFUNDED) {
       await this.events.publish({ event: DomainEvent.PAYMENT_REFUNDED, paymentId });
@@ -350,23 +361,22 @@ export class PaymentSettlementService {
       this.logger.error(`Partial gateway refund of ${p.id} while REFUND_PENDING; left to admin`);
       return { result: { kind: 'UNCHANGED' } };
     }
+    let externalRefundAlert: string | undefined;
     if (p.status === PaymentStatus.SUCCEEDED && full) {
       // Refunded outside our flow (e.g. Stripe dashboard): the appointment is not touched here.
-      // TODO(phase-6): admin notification instead of a log line only.
+      // failureReason stays null, which is how the admin "needs attention" filter finds it.
       const appt = await tx.appointment.findUnique({
         where: { id: p.appointmentId },
-        select: { status: true },
+        select: { code: true, status: true },
       });
-      this.logger.error(
-        `[ADMIN ACTION REQUIRED] Payment ${p.id} (${p.txnRef}) fully refunded at the gateway outside MediBook; appointment ${p.appointmentId} is ${appt?.status ?? 'missing'}`,
-      );
+      externalRefundAlert = `Giao dịch ${p.txnRef} đã được hoàn toàn bộ ngay trên cổng ${p.provider}, ngoài MediBook. Lịch hẹn ${appt?.code ?? p.appointmentId} vẫn ở trạng thái ${appt?.status ?? 'không rõ'}: cần kiểm tra và huỷ nếu cần.`;
     }
     const status = full ? PaymentStatus.REFUNDED : p.status;
     await tx.payment.update({
       where: { id: p.id },
       data: { status, refundedAmount: Math.max(total, p.refundedAmount) },
     });
-    return { result: { kind: 'APPLIED', status, refundReason: null } };
+    return { result: { kind: 'APPLIED', status, refundReason: null }, externalRefundAlert };
   }
 
   private async applyExpired(tx: Tx, p: LockedPayment): Promise<TxOutcome> {

@@ -176,6 +176,10 @@ Ký hiệu chủ sở hữu theo CLAUDE.md: **Main** = session chính, **BR** = 
 - Làm: thêm hàm `notifyAdmins(kind, paymentId, message)` trong module notifications: tạo notification cho mọi ADMIN đang hoạt động (dedupeKey `admin:{kind}:{paymentId}:{adminId}`), emit socket. Gọi sau commit, best effort.
 - Trong `/admin/payments`, lọc "cần xử lý" phải bao gồm các payment này (xem lại điều kiện lọc hiện tại).
 
+- **Ghi chú 2026-12-11 (session 5, P1-6, P1-7):** đã làm.
+  - P1-6: `pnpm --filter api seed:demo` (`prisma/seed-demo.ts`, chỉ dev, chạy lại được). Dữ liệu demo nhận biết qua mã lịch `MB0…` (mã thật không có chữ số 0), `txnRef` `MBSEED…`, dedupeKey `seed:`, audit `metadata.seed`. Slot lấy từ `computeSlots` theo lịch mẫu; lịch hôm nay phụ thuộc giờ chạy.
+  - P1-7: `AdminAlertsService.notifyAdmins(kind, paymentId, message)` (notifications), gọi ở processor refund, webhook `REFUND_FAILED` và settlement (hoàn ngoài hệ thống, sau commit). Thông báo `SYSTEM`, dedupeKey `admin:{kind}:{paymentId}:{adminId}`. Lọc "cần xử lý" thêm: `REFUNDED` có `failureReason` null (hoàn ngoài hệ thống) và `REFUND_PENDING` đã có cảnh báo trong 30 ngày. Thông báo admin mở `/admin/payments?needsAttention=1`.
+
 #### P1-8. Sửa profile `full` của docker compose để chạy trọn bộ trong container (Main)
 - Thêm `depends_on: minio-init` (điều kiện `service_completed_successfully`) cho `api`/`worker`; đặt `SMTP_HOST: mailpit` đã có.
 - Vấn đề presigned URL: thêm biến `S3_PUBLIC_ENDPOINT` (tuỳ chọn). Khi có, API dùng một S3 client thứ hai trỏ vào endpoint công khai **chỉ để ký URL** (chữ ký gắn với host, không thể thay host sau khi ký), còn HEAD/xoá dùng client nội bộ. Trong compose: `S3_ENDPOINT=http://minio:9000`, `S3_PUBLIC_ENDPOINT=http://localhost:9000`.
@@ -261,8 +265,8 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P1-3 | Avatar qua MinIO, bỏ Cloudinary | P1 | [x] |
 | P1-4 | Trang chủ + header nhận biết đăng nhập | P1 | [x] |
 | P1-5 | Dashboard bác sĩ tự làm mới | P1 | [x] |
-| P1-6 | Seed dữ liệu demo | P1 | [ ] |
-| P1-7 | Thông báo admin cho sự cố thanh toán | P1 | [ ] |
+| P1-6 | Seed dữ liệu demo | P1 | [x] |
+| P1-7 | Thông báo admin cho sự cố thanh toán | P1 | [x] |
 | P1-8 | docker compose `full` chạy trọn bộ (S3_PUBLIC_ENDPOINT) | P1 | [ ] |
 | P1-9 | README kịch bản demo local + GIF | P1 | [ ] |
 | P2-1 | Chặn đổi lịch mẫu khi có lịch CONFIRMED | P2 | [ ] |

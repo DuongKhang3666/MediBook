@@ -55,6 +55,8 @@ import { VnpayAdapter } from './providers/vnpay/vnpay.adapter';
     DEMO_CONFIG,
     DemoGateway,
     SlotsCoreModule,
+    // AdminAlertsService for the webhook service and the refund processor.
+    NotificationsModule,
   ],
 })
 export class PaymentsCoreModule {}

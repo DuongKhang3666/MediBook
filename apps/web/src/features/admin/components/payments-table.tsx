@@ -21,9 +21,13 @@ const STATUS_LABEL: Record<PaymentStatus, string> = {
 };
 const PAGE_SIZE = 20;
 
-export function PaymentsTable() {
+export function PaymentsTable({
+  initialNeedsAttention = false,
+}: {
+  initialNeedsAttention?: boolean;
+}) {
   const [status, setStatus] = useState<PaymentStatus | ''>('');
-  const [needsAttention, setNeedsAttention] = useState(false);
+  const [needsAttention, setNeedsAttention] = useState(initialNeedsAttention);
   const [page, setPage] = useState(1);
   const [refunding, setRefunding] = useState<AdminPayment | null>(null);
   const query = {

@@ -4,6 +4,7 @@ import { type PaymentProvider } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { RateLimiterService } from '../../common/rate-limit/rate-limiter.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { AdminAlertKind, AdminAlertsService } from '../notifications/admin-alerts.service';
 import { type IpnAck, type RawCallback, type VerifiedCallback } from './payment-provider.adapter';
 import { PaymentProvidersRegistry } from './payment-providers.registry';
 import { PaymentSettlementService } from './payment-settlement.service';
@@ -58,6 +59,7 @@ export class PaymentWebhooksService {
     private readonly registry: PaymentProvidersRegistry,
     private readonly settlement: PaymentSettlementService,
     private readonly rateLimiter: RateLimiterService,
+    private readonly alerts: AdminAlertsService,
   ) {}
 
   /** false when the caller is over the limit. Fails open: Redis trouble never blocks a payment. */
@@ -124,8 +126,10 @@ export class PaymentWebhooksService {
           error: 'REFUND_FAILED',
         });
         if (fresh) {
-          this.logger.error(
-            `[ADMIN ACTION REQUIRED] ${provider} reports a failed refund for payment ${payment.id} (${cb.resultCode})`,
+          await this.alerts.notifyAdmins(
+            AdminAlertKind.GATEWAY_REFUND_FAILED,
+            payment.id,
+            `${provider} báo hoàn tiền thất bại cho giao dịch ${payment.txnRef} (mã ${cb.resultCode}). Giao dịch vẫn ở trạng thái đang hoàn tiền.`,
           );
         }
         return fresh ? 'OK' : 'ALREADY_PROCESSED';

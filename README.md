@@ -119,9 +119,14 @@ docker compose up -d postgres redis mailpit minio minio-init
 pnpm --filter api exec prisma migrate deploy
 pnpm --filter api exec prisma db seed
 
+# (Tùy chọn) Dữ liệu demo: lịch sử 30 ngày, đánh giá, doanh thu trên dashboard
+pnpm --filter api seed:demo
+
 # Chạy web và api
 pnpm dev
 ```
+
+`seed:demo` tạo khoảng 60 lịch hẹn (đã khám, vắng mặt, huỷ có hoàn tiền, lịch sắp tới), đánh giá bác sĩ và thông báo cho các tài khoản demo. Chạy lại nhiều lần vẫn được: lệnh xoá dữ liệu demo cũ (mã lịch bắt đầu bằng `MB0`) rồi tạo lại. Lệnh chỉ chạy ở môi trường dev và từ chối chạy khi `NODE_ENV=production`.
 
 Sau khi chạy:
 

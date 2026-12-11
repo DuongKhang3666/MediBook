@@ -12,12 +12,18 @@ import { clinicDayRangeUtc } from '../../common/time/clinic-time';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import {
+  ADMIN_ALERT_KEY_PREFIX,
+  paymentIdFromAlertKey,
+} from '../notifications/admin-alerts.service';
 import { LATE_CANCEL_NO_REFUND } from '../appointments/appointment-cancellation.service';
 import { PaymentRefundsService } from '../payments/payment-refunds.service';
 import { type Actor } from './admin-catalog.service';
 
 /** A refund still pending after this long needs a human. */
 const STUCK_REFUND_MS = 60 * 60_000;
+/** How far back admin alerts mark a REFUND_PENDING payment as needing attention at once. */
+const ALERT_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
 
 const paymentSelect = {
   id: true,
@@ -62,12 +68,31 @@ export class AdminPaymentsService {
     private readonly refunds: PaymentRefundsService,
   ) {}
 
+  /** Payments named by recent admin alerts (`admin:{kind}:{paymentId}:{adminId}`). */
+  private async alertedPaymentIds(): Promise<string[]> {
+    const rows = await this.prisma.notification.findMany({
+      where: {
+        dedupeKey: { startsWith: ADMIN_ALERT_KEY_PREFIX },
+        createdAt: { gte: new Date(Date.now() - ALERT_LOOKBACK_MS) },
+      },
+      select: { dedupeKey: true },
+      take: 1000,
+    });
+    const ids = new Set<string>();
+    for (const r of rows) {
+      const id = r.dedupeKey ? paymentIdFromAlertKey(r.dedupeKey) : null;
+      if (id) ids.add(id);
+    }
+    return [...ids];
+  }
+
   async list(query: AdminPaymentsQuery): Promise<{ data: AdminPayment[]; meta: PaginationMeta }> {
     const tz = this.config.get('CLINIC_TIMEZONE');
     const createdAt: Prisma.DateTimeFilter = {};
     if (query.from) createdAt.gte = clinicDayRangeUtc(query.from, tz).start;
     if (query.to) createdAt.lt = clinicDayRangeUtc(query.to, tz).end;
 
+    const alerted = query.needsAttention ? await this.alertedPaymentIds() : [];
     const where: Prisma.PaymentWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.provider ? { provider: query.provider } : {}),
@@ -80,6 +105,12 @@ export class AdminPaymentsService {
                 status: PaymentStatus.REFUND_PENDING,
                 updatedAt: { lt: new Date(Date.now() - STUCK_REFUND_MS) },
               },
+              // A failed refund an admin was alerted about (no need to wait for STUCK_REFUND_MS).
+              ...(alerted.length
+                ? [{ status: PaymentStatus.REFUND_PENDING, id: { in: alerted } }]
+                : []),
+              // Refunded at the gateway outside MediBook: our own refunds always set a reason.
+              { status: PaymentStatus.REFUNDED, failureReason: null },
               // Money kept for an appointment that will not take place (unless kept by policy).
               {
                 status: PaymentStatus.SUCCEEDED,

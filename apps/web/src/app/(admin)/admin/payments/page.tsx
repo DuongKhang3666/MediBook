@@ -3,6 +3,11 @@ import { PaymentsTable } from '@/features/admin/components/payments-table';
 
 export const metadata: Metadata = { title: 'Giao dịch' };
 
-export default function Page() {
-  return <PaymentsTable />;
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ needsAttention?: string }>;
+}) {
+  const { needsAttention } = await searchParams;
+  return <PaymentsTable initialNeedsAttention={needsAttention === '1'} />;
 }

@@ -6,6 +6,7 @@ import {
   type ProcessRefundJobData,
   QueueName,
 } from '../../../infra/queue/queue.constants';
+import { AdminAlertKind, AdminAlertsService } from '../../notifications/admin-alerts.service';
 import { PaymentReconcileService } from '../payment-reconcile.service';
 import { PaymentRefundsService } from '../payment-refunds.service';
 
@@ -22,6 +23,7 @@ export class PaymentQueueProcessor extends WorkerHost {
   constructor(
     private readonly reconcile: PaymentReconcileService,
     private readonly refunds: PaymentRefundsService,
+    private readonly alerts: AdminAlertsService,
   ) {
     super();
   }
@@ -54,9 +56,10 @@ export class PaymentQueueProcessor extends WorkerHost {
       const final = err instanceof UnrecoverableError || job.attemptsMade + 1 >= attempts;
       if (final) {
         // Money is owed to a patient and automation gave up: an admin must refund by hand.
-        // TODO(phase-5/6): email + admin notification instead of a log line only.
-        this.logger.error(
-          `[ADMIN ACTION REQUIRED] Refund of payment ${paymentId} (${amount} VND) failed permanently: ${(err as Error).message}`,
+        await this.alerts.notifyAdmins(
+          AdminAlertKind.REFUND_FAILED,
+          paymentId,
+          `Hoàn ${amount.toLocaleString('vi-VN')} ₫ cho giao dịch ${paymentId} thất bại sau mọi lần thử (${(err as Error).message}). Cần hoàn tiền thủ công.`,
         );
       } else {
         this.logger.warn(
