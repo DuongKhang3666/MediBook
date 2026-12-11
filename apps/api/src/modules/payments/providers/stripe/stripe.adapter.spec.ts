@@ -10,6 +10,8 @@ import { PaymentProvidersRegistry } from '../../payment-providers.registry';
 import { type PaymentSettlementService } from '../../payment-settlement.service';
 import { type PaymentJobsProducer } from '../../payment-jobs.producer';
 import { type HttpFetch } from '../../http-fetch';
+import { type DemoGateway } from '../demo/demo-gateway';
+import { DemoAdapter } from '../demo/demo.adapter';
 import { MomoAdapter } from '../momo/momo.adapter';
 import { VnpayAdapter } from '../vnpay/vnpay.adapter';
 import { mapIntentStatus, mapStripeEvent, stripeWebhookReply } from './stripe-mapping';
@@ -391,6 +393,7 @@ describe('reconcile cancel rules (cancelIfAbandoned)', () => {
       new VnpayAdapter(null, fetchStub),
       new MomoAdapter(null, fetchStub),
       new StripeAdapter(CONFIG, client),
+      new DemoAdapter(null, {} as DemoGateway),
     );
     const settlement = { settle: jest.fn().mockResolvedValue({ kind: 'APPLIED' }) };
     const prisma = { payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };

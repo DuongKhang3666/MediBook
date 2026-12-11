@@ -26,6 +26,7 @@ import { patientHoldKey } from '../src/modules/booking/booking-ids';
 import { NotificationEventsProducer } from '../src/modules/notifications/notification-events';
 import { PaymentReconcileService } from '../src/modules/payments/payment-reconcile.service';
 import { PaymentRefundsService } from '../src/modules/payments/payment-refunds.service';
+import { DEMO_CONFIG } from '../src/modules/payments/providers/demo/demo.config';
 import { MOMO_CONFIG } from '../src/modules/payments/providers/momo/momo.config';
 import {
   STRIPE_API_VERSION,
@@ -263,6 +264,8 @@ describe('Payments + Stripe (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DEMO_CONFIG)
+      .useValue(null)
       .overrideProvider(STRIPE_CONFIG)
       .useValue(STRIPE)
       .overrideProvider(STRIPE_CLIENT)

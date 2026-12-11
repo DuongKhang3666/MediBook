@@ -22,7 +22,12 @@ export const AppointmentStatus = {
 } as const;
 export type AppointmentStatus = (typeof AppointmentStatus)[keyof typeof AppointmentStatus];
 
-export const PaymentProvider = { VNPAY: 'VNPAY', MOMO: 'MOMO', STRIPE: 'STRIPE' } as const;
+export const PaymentProvider = {
+  VNPAY: 'VNPAY',
+  MOMO: 'MOMO',
+  STRIPE: 'STRIPE',
+  DEMO: 'DEMO',
+} as const;
 export type PaymentProvider = (typeof PaymentProvider)[keyof typeof PaymentProvider];
 
 export const PaymentStatus = {

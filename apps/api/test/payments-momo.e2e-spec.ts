@@ -25,6 +25,7 @@ import {
   MOMO_SIGNATURE_FIELDS,
   signMomo,
 } from '../src/modules/payments/providers/momo/momo-signing';
+import { DEMO_CONFIG } from '../src/modules/payments/providers/demo/demo.config';
 import { MOMO_CONFIG, type MomoConfig } from '../src/modules/payments/providers/momo/momo.config';
 import { STRIPE_CONFIG } from '../src/modules/payments/providers/stripe/stripe.config';
 import { VNPAY_CONFIG } from '../src/modules/payments/providers/vnpay/vnpay.config';
@@ -223,6 +224,8 @@ describe('Payments + MoMo (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DEMO_CONFIG)
+      .useValue(null)
       .overrideProvider(MOMO_CONFIG)
       .useValue(MOMO)
       // Independent of the developer's .env: only MoMo is configured in this suite.

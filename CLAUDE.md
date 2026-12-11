@@ -181,3 +181,5 @@ pnpm --filter web test:e2e
 - [ ] Sau Phase 7: hoàn thiện cho demo local (chưa có VPS). **Kế hoạch và bảng theo dõi ở [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md)**: mỗi session chọn một nhóm việc ở mục 4 của file đó.
   - Session 1: README có hướng dẫn pnpm cho Windows; pnpm 10.15.0 đã ở PATH, `pnpm lint/typecheck/test/dev` chạy qua Turbo; `apps/api/.env.example` mặc định trỏ MinIO local, R2 để trong comment.
   - `minio/minio` và `minio/mc` không còn trên Docker Hub: compose dùng `pgsty/minio` + `pgsty/mc`. CORS mặc định đủ cho upload từ `localhost:3000`.
+  - Session 2 (P0-2): cổng DEMO offline (`PaymentProvider.DEMO`, migration `payment_provider_demo`, `PAYMENT_DEMO_ENABLED/SECRET`, bị cấm ở production). `POST /payments/demo/simulate` ký callback rồi đi qua đường IPN chung; trang `/demo-gateway`. Xem SYSTEM_DESIGN 8.7.
+  - E2E `notification-queue` fail nếu đang có `pnpm dev` chạy (worker của dev lấy job email trước): tắt dev server trước khi chạy `test:e2e`.

@@ -57,6 +57,11 @@ export const envSchema = z.object({
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
 
+  /** Offline simulated gateway for local demos (NEXT_STEPS P0-2). Refused in production. */
+  PAYMENT_DEMO_ENABLED: z.stringbool().default(false),
+  /** HMAC-SHA256 key for demo payUrls and callbacks; required (>= 32 chars) when enabled. */
+  PAYMENT_DEMO_SECRET: optional.pipe(z.string().min(32).optional()),
+
   /** Bull Board (/api/v1/admin/queues) is mounted only when a password is set. */
   BULL_BOARD_USER: z.string().default('admin'),
   BULL_BOARD_PASSWORD: optional,
@@ -86,7 +91,12 @@ export type Env = z.infer<typeof envSchema>;
 
 /** Fails fast at startup when required variables are missing or malformed. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = envSchema
+    .refine((e) => !e.PAYMENT_DEMO_ENABLED || e.PAYMENT_DEMO_SECRET !== undefined, {
+      path: ['PAYMENT_DEMO_SECRET'],
+      message: 'required (>= 32 chars) when PAYMENT_DEMO_ENABLED=true',
+    })
+    .safeParse(raw);
   if (!result.success) {
     throw new Error(`Invalid environment variables:\n${formatIssues(result.error.issues)}`);
   }
@@ -112,6 +122,9 @@ function formatIssues(issues: z.core.$ZodIssue[]): string {
 function productionProblems(raw: Record<string, unknown>, env: Env): string[] {
   if (env.NODE_ENV !== 'production') return [];
   const problems: string[] = [];
+  if (env.PAYMENT_DEMO_ENABLED) {
+    problems.push('PAYMENT_DEMO_ENABLED: the simulated gateway must never run in production');
+  }
   const trustProxy = typeof raw.TRUST_PROXY === 'string' ? raw.TRUST_PROXY.trim() : '';
   if (trustProxy === '') {
     problems.push('TRUST_PROXY: required in production (number of proxy hops in front of the API)');

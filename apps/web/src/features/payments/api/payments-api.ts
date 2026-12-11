@@ -1,6 +1,8 @@
 import type {
   CreatePaymentInput,
   CreatePaymentResponse,
+  DemoSimulateInput,
+  DemoSimulateResponse,
   Payment,
   PaymentProvidersResponse,
 } from '@medibook/shared';
@@ -17,6 +19,9 @@ export const paymentsApi = {
     apiFetch<Payment>(`/payments/vnpay/verify-return?${rawQuery}`),
   verifyMomoReturn: (rawQuery: string) =>
     apiFetch<Payment>(`/payments/momo/verify-return?${rawQuery}`),
+  /** DEMO gateway page: the user's choice; the API settles it through a signed callback. */
+  simulateDemo: (input: DemoSimulateInput) =>
+    apiFetch<DemoSimulateResponse>('/payments/demo/simulate', { method: 'POST', body: input }),
 };
 
 export const paymentKeys = {

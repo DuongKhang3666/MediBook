@@ -117,6 +117,7 @@ Ký hiệu chủ sở hữu theo CLAUDE.md: **Main** = session chính, **BR** = 
   - Đây vẫn đúng nguyên tắc "chỉ IPN/webhook đổi trạng thái": trạng thái đổi qua đường callback có chữ ký, không qua return URL.
 - **Test:** unit test ký/verify; e2e API: tạo payment DEMO → simulate SUCCESS → appointment `CONFIRMED`; simulate trùng 2 lần → xử lý 1 lần; huỷ lịch → refund DEMO → `REFUNDED`. Có thể đổi Playwright `booking-payment.spec.ts` sang DEMO để không cần chặn trang VNPay.
 - **Xong khi:** trên máy local không có khoá nào, đăng nhập bệnh nhân seed → đặt lịch → DEMO thành công → thấy "Đã xác nhận", email trong Mailpit, thông báo realtime.
+- **Ghi chú 2026-12-11 (session 2):** đã làm, chi tiết ở SYSTEM_DESIGN 8.7. Chưa làm: đổi Playwright `booking-payment.spec.ts` sang DEMO; trang gateway hiển thị số tiền từ URL (chỉ hiển thị); hoàn tiền DEMO khi mất key Redis cần admin. Khoá VNPay sandbox đã có trong `apps/api/.env` local (`VNPAY_PAYMENT_URL` là `sandbox.vnpaytest.vn`), nên P0-4 làm được khi cần.
 
 #### P0-3. Bật MinIO cho hồ sơ y tế khi chạy local (Main)
 - **Vấn đề:** `apps/api/.env` để trống `S3_*` nên mọi API hồ sơ trả 503 `STORAGE_UNAVAILABLE`; container minio chưa chạy.
@@ -251,7 +252,7 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | Mã | Việc | Ưu tiên | Trạng thái |
 |---|---|---|---|
 | P0-1 | Cài pnpm vào PATH, sửa launch.json | P0 | [x] |
-| P0-2 | Cổng thanh toán DEMO offline | P0 | [ ] |
+| P0-2 | Cổng thanh toán DEMO offline | P0 | [x] |
 | P0-3 | MinIO cho hồ sơ y tế local | P0 | [x] |
 | P0-4 | Query cổng ngay khi return (VNPay/MoMo), hướng dẫn Stripe CLI | P0/P2 | [ ] |
 | P1-1 | Form sửa hồ sơ + đổi mật khẩu | P1 | [ ] |

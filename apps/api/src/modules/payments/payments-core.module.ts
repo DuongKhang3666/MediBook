@@ -8,6 +8,9 @@ import { PaymentProvidersRegistry } from './payment-providers.registry';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { PaymentRefundsService } from './payment-refunds.service';
 import { PaymentSettlementService } from './payment-settlement.service';
+import { DemoGateway } from './providers/demo/demo-gateway';
+import { DEMO_CONFIG, demoConfigProvider } from './providers/demo/demo.config';
+import { DemoAdapter } from './providers/demo/demo.adapter';
 import { momoConfigProvider } from './providers/momo/momo.config';
 import { MomoAdapter } from './providers/momo/momo.adapter';
 import { stripeClientProvider, stripeConfigProvider } from './providers/stripe/stripe.config';
@@ -34,6 +37,9 @@ import { VnpayAdapter } from './providers/vnpay/vnpay.adapter';
     stripeConfigProvider,
     stripeClientProvider,
     StripeAdapter,
+    demoConfigProvider,
+    DemoGateway,
+    DemoAdapter,
     PaymentProvidersRegistry,
     PaymentJobsProducer,
     PaymentSettlementService,
@@ -45,6 +51,9 @@ import { VnpayAdapter } from './providers/vnpay/vnpay.adapter';
     PaymentSettlementService,
     PaymentRefundsService,
     PaymentReconcileService,
+    // DEMO simulate endpoint (PaymentsModule).
+    DEMO_CONFIG,
+    DemoGateway,
     SlotsCoreModule,
   ],
 })

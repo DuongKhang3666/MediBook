@@ -22,6 +22,7 @@ const INVALID_AUDIT_FIELDS: Record<PaymentProvider, readonly string[]> = {
   VNPAY: ['vnp_TxnRef', 'vnp_Amount', 'vnp_ResponseCode', 'vnp_TransactionStatus', 'vnp_TmnCode'],
   MOMO: ['orderId', 'amount', 'resultCode', 'partnerCode'],
   STRIPE: [],
+  DEMO: ['txnRef', 'amount', 'outcome'],
 };
 
 export function invalidAuditPayload(

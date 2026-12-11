@@ -2,6 +2,8 @@ import { type Payment, PaymentProvider, PaymentStatus } from '@prisma/client';
 import { type HttpFetch } from '../../http-fetch';
 import { PaymentProviderError } from '../../payment-provider.adapter';
 import { PaymentProvidersRegistry } from '../../payment-providers.registry';
+import { type DemoGateway } from '../demo/demo-gateway';
+import { DemoAdapter } from '../demo/demo.adapter';
 import { StripeAdapter } from '../stripe/stripe.adapter';
 import { VnpayAdapter } from '../vnpay/vnpay.adapter';
 import { momoCallbackOutcome, momoIpnReply, momoQueryState } from './momo-codes';
@@ -335,11 +337,13 @@ describe('MoMo helpers', () => {
     const fetchStub = jest.fn() as unknown as HttpFetch;
     const vnpayOff = new VnpayAdapter(null, fetchStub);
     const stripeOff = new StripeAdapter(null, null);
+    const demoOff = new DemoAdapter(null, {} as DemoGateway);
     expect(
       new PaymentProvidersRegistry(
         vnpayOff,
         new MomoAdapter(CONFIG, fetchStub),
         stripeOff,
+        demoOff,
       ).available(),
     ).toEqual(['MOMO']);
     expect(
@@ -347,6 +351,7 @@ describe('MoMo helpers', () => {
         vnpayOff,
         new MomoAdapter(null, fetchStub),
         stripeOff,
+        demoOff,
       ).available(),
     ).toEqual([]);
   });

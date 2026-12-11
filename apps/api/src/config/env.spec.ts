@@ -31,8 +31,34 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(/JWT_ACCESS_SECRET/);
   });
 
+  it('requires a >= 32 char secret when the DEMO gateway is enabled', () => {
+    expect(() => validateEnv({ ...base, PAYMENT_DEMO_ENABLED: 'true' })).toThrow(
+      /PAYMENT_DEMO_SECRET/,
+    );
+    expect(() =>
+      validateEnv({ ...base, PAYMENT_DEMO_ENABLED: 'true', PAYMENT_DEMO_SECRET: 'short' }),
+    ).toThrow(/PAYMENT_DEMO_SECRET/);
+    const env = validateEnv({
+      ...base,
+      PAYMENT_DEMO_ENABLED: 'true',
+      PAYMENT_DEMO_SECRET: 's'.repeat(32),
+    });
+    expect(env.PAYMENT_DEMO_ENABLED).toBe(true);
+  });
+
   describe('production', () => {
     const prod = { ...base, NODE_ENV: 'production' };
+
+    it('refuses the DEMO gateway', () => {
+      expect(() =>
+        validateEnv({
+          ...prod,
+          TRUST_PROXY: '1',
+          PAYMENT_DEMO_ENABLED: 'true',
+          PAYMENT_DEMO_SECRET: 's'.repeat(32),
+        }),
+      ).toThrow(/PAYMENT_DEMO_ENABLED/);
+    });
 
     it('requires TRUST_PROXY to be set explicitly', () => {
       expect(() => validateEnv(prod)).toThrow(/TRUST_PROXY: required in production/);

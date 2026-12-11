@@ -25,6 +25,7 @@ import { HTTP_FETCH } from '../src/modules/payments/http-fetch';
 import { type ProviderTxnStatus } from '../src/modules/payments/payment-provider.adapter';
 import { PaymentReconcileService } from '../src/modules/payments/payment-reconcile.service';
 import { PaymentRefundsService } from '../src/modules/payments/payment-refunds.service';
+import { DEMO_CONFIG } from '../src/modules/payments/providers/demo/demo.config';
 import { MOMO_CONFIG } from '../src/modules/payments/providers/momo/momo.config';
 import { STRIPE_CONFIG } from '../src/modules/payments/providers/stripe/stripe.config';
 import { VnpayAdapter } from '../src/modules/payments/providers/vnpay/vnpay.adapter';
@@ -204,6 +205,8 @@ describe('Payments + VNPay (e2e)', () => {
       return Promise.reject(new Error('outbound HTTP is disabled in e2e'));
     };
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DEMO_CONFIG)
+      .useValue(null)
       .overrideProvider(VNPAY_CONFIG)
       .useValue(VNPAY)
       // Independent of the developer's .env: only VNPay is configured in this suite.

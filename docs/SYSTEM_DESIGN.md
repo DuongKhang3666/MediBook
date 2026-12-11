@@ -962,6 +962,14 @@ interface PaymentProviderAdapter {
 
 ---
 
+### 8.7 Cổng DEMO (chỉ chạy local)
+
+- Cổng mô phỏng để demo khi không có khoá sandbox và IPN không gọi về được localhost. Bật bằng `PAYMENT_DEMO_ENABLED=true` + `PAYMENT_DEMO_SECRET` (≥ 32 ký tự). API từ chối khởi động nếu bật khi `NODE_ENV=production`; khi tắt, DEMO không có trong registry và `POST /payments/demo/simulate` trả 404.
+- `payUrl` = `${APP_URL}/demo-gateway?txnRef&amount&expiresAt&sig`, chữ ký HMAC-SHA256 của `DEMO-PAY|txnRef|amount|expiresAtMs`. Callback ký `DEMO-CB|txnRef|amount|outcome|transId|paidAtMs`; tiền tố khác nhau nên chữ ký link không dùng được làm chữ ký callback.
+- Trạng thái "cổng" nằm trong Redis hash `demo:txn:{txnRef}` (TTL 45 ngày), chỉ đổi bằng script Lua nguyên tử; `queryTransaction` và `refund` đọc/ghi ở đây nên reconcile và hoàn tiền chạy như cổng thật.
+- `POST /payments/demo/simulate { txnRef, outcome, sig }`: chỉ bệnh nhân sở hữu lịch (người khác 404), sig kiểm tra với dữ liệu trong DB, 10 lần/phút/user. Service đổi trạng thái Redis, ký callback rồi đưa vào `PaymentWebhooksService.handleCallback('DEMO', …)`, cùng đường với IPN (mục 8.5). `eventKey = txnRef:outcome`; đã kết thúc thì kết quả khác bị 409. `FAILED`/`CANCELLED` → Payment `FAILED` (`DEMO_FAILED`/`DEMO_CANCELLED`).
+- Giới hạn đã biết: số tiền/hạn trên trang `/demo-gateway` lấy từ URL chỉ để hiển thị (server luôn dùng số trong DB); key Redis mất (quá 45 ngày, flush) thì hoàn tiền DEMO kẹt `REFUND_PENDING` cần admin.
+
 ## 9. Hàng đợi & job nền (BullMQ)
 
 ### 9.1 Danh sách queue và job

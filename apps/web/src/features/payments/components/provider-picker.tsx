@@ -1,6 +1,6 @@
 'use client';
 
-import type { PaymentProvider } from '@medibook/shared';
+import type { PaymentProvidersResponse } from '@medibook/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -8,10 +8,14 @@ import { describeError } from '@/features/auth/components/form-error';
 import { paymentKeys, paymentsApi } from '../api/payments-api';
 import { StripeCardForm } from './stripe-card-form';
 
+/** From the Zod contract (includes DEMO). */
+type PaymentProvider = PaymentProvidersResponse['providers'][number];
+
 const LABEL: Record<PaymentProvider, { name: string; note: string }> = {
   VNPAY: { name: 'VNPay', note: 'Thẻ ATM nội địa, QR ngân hàng' },
   MOMO: { name: 'Ví MoMo', note: 'Thanh toán bằng ứng dụng MoMo' },
   STRIPE: { name: 'Thẻ quốc tế', note: 'Visa, Mastercard (Stripe)' },
+  DEMO: { name: 'Cổng DEMO (mô phỏng)', note: 'Không trừ tiền thật, chỉ dùng khi demo' },
 };
 
 /** Gateway choice + "Pay". Redirect gateways leave the site; the result page confirms via the API. */

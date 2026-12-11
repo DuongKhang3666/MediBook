@@ -39,6 +39,7 @@ enum PaymentProvider {
   VNPAY
   MOMO
   STRIPE
+  DEMO // offline simulated gateway for local demos; refused in production
 }
 
 enum PaymentStatus {
