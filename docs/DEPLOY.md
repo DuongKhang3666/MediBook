@@ -1,5 +1,7 @@
 # Triển khai MediBook
 
+> **Chưa triển khai thật.** Dự án hiện chỉ chạy local (xem README). Tài liệu này để dành khi có VPS; các file đi kèm (`docker-compose.prod.yml`, `docker/Caddyfile`, `.env.prod.example`) được giữ nguyên nhưng chưa chạy thử trên máy chủ thật.
+
 Tài liệu này bổ sung cho mục 17 của [SYSTEM_DESIGN](SYSTEM_DESIGN.md). **Hiện chỉ Cách 1 được hỗ trợ.** Cách 2 còn một vấn đề bảo mật chưa xử lý, xem phần cuối của Cách 2.
 
 | Cách | Thành phần | Ưu điểm | Lưu ý |

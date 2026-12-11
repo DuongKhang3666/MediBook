@@ -27,6 +27,19 @@ export const REDACT_PATHS = [
   '*.vnp_SecureHash',
 ];
 
+/**
+ * pino-pretty is a devDependency: the docker image (profile `full`) runs NODE_ENV=development
+ * without it, so pretty output is used only when the package can actually be loaded.
+ */
+const prettyAvailable = (() => {
+  try {
+    require.resolve('pino-pretty');
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 /** Structured JSON logs (pretty in development) with the request id of every HTTP request. */
 @Module({
   imports: [
@@ -58,7 +71,7 @@ export const REDACT_PATHS = [
               ignore: (req: IncomingMessage) => (req.url ?? '').startsWith('/api/v1/health'),
             },
             transport:
-              env === 'development'
+              env === 'development' && prettyAvailable
                 ? { target: 'pino-pretty', options: { singleLine: true } }
                 : undefined,
           },

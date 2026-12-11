@@ -6,21 +6,20 @@ Hệ thống đặt lịch khám phòng khám realtime, có giữ chỗ tạm v�
 
 Stack: Next.js + NestJS + PostgreSQL/Prisma + Redis/BullMQ + Socket.IO + VNPay/MoMo/Stripe. Monorepo pnpm + Turborepo.
 
-**Demo:** (sắp có)
+**Demo:** dự án chạy local, chưa triển khai công khai. Xem [Kịch bản demo 5 phút](#kịch-bản-demo-5-phút).
 
 <!-- TODO: demo GIF: hai trình duyệt tranh nhau một khung giờ, bên A giữ slot và bên B thấy slot chuyển xám ngay lập tức -->
+<!-- Quay bằng ScreenToGif, lưu thành docs/demo.gif, rồi thay comment này bằng: ![Demo](docs/demo.gif) -->
 
 ## Tài khoản demo
 
-Chi tiết và danh sách đầy đủ xem tại [docs/DEPLOY.md](docs/DEPLOY.md#tài-khoản-demo). Các tài khoản chính:
+Các tài khoản được tạo bởi lệnh seed. Mật khẩu chung là giá trị của biến `SEED_DEMO_PASSWORD`. Khi chạy local, giá trị mặc định là `MediBook@123` (xem `apps/api/.env.example`).
 
-| Vai trò | Email |
-|---|---|
-| Admin | `admin@medibook.local` |
-| Bác sĩ | `doctor1@medibook.local` |
-| Bệnh nhân | `patient1@medibook.local` |
-
-Mật khẩu chung là giá trị của biến `SEED_DEMO_PASSWORD`. Khi chạy local, giá trị mặc định là `MediBook@123` (xem `apps/api/.env.example`).
+| Vai trò | Email | Ghi chú |
+|---|---|---|
+| Admin | `admin@medibook.local` | 1 tài khoản |
+| Bác sĩ | `doctor1@medibook.local` … `doctor12@medibook.local` | 12 bác sĩ, có học hàm, học vị và lịch mẫu |
+| Bệnh nhân | `patient1@medibook.local` … `patient5@medibook.local` | 5 bệnh nhân |
 
 ## Điểm nổi bật kỹ thuật
 
@@ -100,6 +99,31 @@ MediBook/
 
 ## Chạy local
 
+### Cách 1: một lệnh Docker (khuyên dùng)
+
+**Yêu cầu:** Docker. Không cần cài Node.js trên máy.
+
+```bash
+docker compose --profile full up -d --build
+```
+
+Lệnh này tự build image, chạy `migrate` (prisma migrate deploy), chạy `seed` (dữ liệu gốc và dữ liệu demo), rồi khởi động `api`, `worker` và `web`. Cổng thanh toán DEMO đã bật sẵn, MinIO và Mailpit đã nối sẵn. Lần đầu build mất vài phút.
+
+File `apps/api/.env` không bắt buộc ở cách này. Nếu có thì các khoá sandbox trong đó sẽ được dùng.
+
+Dừng dịch vụ:
+
+```bash
+docker compose --profile full down       # giữ dữ liệu
+docker compose --profile full down -v    # xoá cả dữ liệu
+```
+
+> **Lưu ý:** profile `full` và cách 2 dùng chung volume PostgreSQL. Mỗi lần khởi động, service `seed` tạo lại dữ liệu demo (mã lịch bắt đầu bằng `MB0`).
+
+Bull Board ở cách này: user `admin`, mật khẩu `medibook-board-demo`.
+
+### Cách 2: chạy dev với hot reload
+
 **Yêu cầu:** Node.js >= 22, Docker, pnpm (qua Corepack).
 
 > **Windows:** Turbo cần file `pnpm` nằm trong PATH, `corepack pnpm …` là chưa đủ. Chạy `npm install -g pnpm@10.15.0`, hoặc `corepack enable pnpm` trong PowerShell mở bằng quyền Administrator.
@@ -119,23 +143,49 @@ docker compose up -d postgres redis mailpit minio minio-init
 pnpm --filter api exec prisma migrate deploy
 pnpm --filter api exec prisma db seed
 
-# (Tùy chọn) Dữ liệu demo: lịch sử 30 ngày, đánh giá, doanh thu trên dashboard
+# Dữ liệu demo: lịch sử 30 ngày, đánh giá, doanh thu trên dashboard
 pnpm --filter api seed:demo
 
 # Chạy web và api
 pnpm dev
 ```
 
+Trước khi chạy `pnpm dev`, mở `apps/api/.env` và bật cổng thanh toán DEMO. Trong `.env.example` hai biến này mặc định tắt:
+
+```env
+PAYMENT_DEMO_ENABLED=true
+PAYMENT_DEMO_SECRET=<chuỗi bất kỳ, ít nhất 32 ký tự>
+```
+
+Bull Board ở cách này chỉ bật khi đặt `BULL_BOARD_PASSWORD` trong `apps/api/.env`.
+
 `seed:demo` tạo khoảng 60 lịch hẹn (đã khám, vắng mặt, huỷ có hoàn tiền, lịch sắp tới), đánh giá bác sĩ và thông báo cho các tài khoản demo. Chạy lại nhiều lần vẫn được: lệnh xoá dữ liệu demo cũ (mã lịch bắt đầu bằng `MB0`) rồi tạo lại. Lệnh chỉ chạy ở môi trường dev và từ chối chạy khi `NODE_ENV=production`.
 
-Sau khi chạy:
+### Địa chỉ sau khi chạy
 
 - Web: http://localhost:3000
 - API: http://localhost:4000 (Swagger: http://localhost:4000/api/docs)
+- Bull Board: http://localhost:4000/api/v1/admin/queues
 - Mailpit UI: http://localhost:8025
-- MinIO console: http://localhost:9001
+- MinIO console: http://localhost:9001 (user `medibook`, mật khẩu `medibook-secret`)
 
-Thanh toán VNPay sandbox cần một URL công khai để nhận IPN. Trong môi trường local, dùng tunnel (ví dụ cloudflared) và đặt `API_PUBLIC_URL`. Xem [SYSTEM_DESIGN mục 17.4](docs/SYSTEM_DESIGN.md#174-môi-trường).
+Thanh toán VNPay sandbox cần một URL công khai để nhận IPN. Trong môi trường local, dùng tunnel (ví dụ cloudflared) và đặt `API_PUBLIC_URL`. Stripe cần `stripe listen --forward-to localhost:4000/api/v1/payments/stripe/webhook` và chép giá trị `whsec_…` vào `STRIPE_WEBHOOK_SECRET`. Hai phần này là tuỳ chọn, demo không cần. Xem [SYSTEM_DESIGN mục 17.4](docs/SYSTEM_DESIGN.md#174-môi-trường).
+
+## Kịch bản demo 5 phút
+
+Dùng hai trình duyệt, hoặc một cửa sổ thường và một cửa sổ ẩn danh.
+
+1. Đăng nhập `patient1` và `patient2`. Cả hai cùng mở trang một bác sĩ, cùng một ngày.
+2. `patient1` chọn một khung giờ. Bên `patient2` thấy khung giờ đó chuyển sang "đang giữ" ngay (dưới 1 giây) và có thông báo "vừa có người chọn".
+3. `patient1` sang trang thanh toán (đồng hồ đếm ngược giữ chỗ 10 phút), chọn cổng DEMO, bấm "Thanh toán thành công". Trang kết quả hiện "Đã xác nhận".
+4. Mở Mailpit (http://localhost:8025) xem email xác nhận kèm file `.ics`. Chuông thông báo trên web có thông báo mới.
+5. Ở trình duyệt khác, đăng nhập tài khoản bác sĩ của lịch đó (bác sĩ `patient1` đã chọn). Lịch mới hiện trong dashboard của ngày khám mà không cần F5. Nếu lịch không phải hôm nay thì chọn đúng ngày để xem. Bác sĩ check-in, rồi hoàn thành khám.
+6. `patient1` vào "Lịch hẹn của tôi". Huỷ một lịch (hoàn 100% nếu còn ≥ 24h) hoặc đánh giá một lịch đã khám. Vào "Hồ sơ y tế" và tải lên một file PDF.
+7. Đăng nhập `admin`:
+   - Xem dashboard KPI và biểu đồ doanh thu (có số liệu nhờ `seed:demo`).
+   - Lọc giao dịch "cần xử lý".
+   - Xem nhật ký audit.
+   - Mở Bull Board, xem các queue `booking`, `payment` và `notification`.
 
 ## Kiểm thử
 
@@ -156,14 +206,15 @@ pnpm --filter web test:e2e
 
 Playwright tự khởi động API ở cổng 4100 và web ở cổng 3100, không dùng chung với `pnpm dev`.
 
-## Triển khai
+## Triển khai (đã chuẩn bị, chưa chạy thật)
 
-Hệ thống có hai hướng triển khai: một VPS chạy `docker-compose.prod.yml` với Caddy lo TLS, hoặc Vercel cho web kết hợp Railway cho API và worker. Chi tiết các bước và biến môi trường xem tại [docs/DEPLOY.md](docs/DEPLOY.md).
+Dự án chưa được triển khai công khai. Hiện chỉ hỗ trợ hướng một VPS chạy `docker-compose.prod.yml`, với Caddy lo TLS. Hướng Vercel + Railway chưa được hỗ trợ, vì `TRUST_PROXY` không thể đặt đúng cho cả hai đường vào API. Chi tiết các bước xem tại [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Tài liệu
 
 - [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): thiết kế hệ thống, mô hình dữ liệu, booking engine, thanh toán, realtime, bảo mật, kiểm thử.
-- [docs/DEPLOY.md](docs/DEPLOY.md): hướng dẫn triển khai và tài khoản demo.
+- [docs/DEPLOY.md](docs/DEPLOY.md): hướng dẫn triển khai VPS (để dành).
+- [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md): kế hoạch hoàn thiện sau Phase 7.
 
 ## Giấy phép
 

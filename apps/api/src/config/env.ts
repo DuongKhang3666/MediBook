@@ -66,6 +66,12 @@ export const envSchema = z.object({
   BULL_BOARD_USER: z.string().default('admin'),
   BULL_BOARD_PASSWORD: optional,
   S3_ENDPOINT: optional,
+  /**
+   * Browser-facing endpoint used only to sign presigned URLs, when the API reaches storage
+   * through an internal host (docker compose: S3_ENDPOINT=http://minio:9000,
+   * S3_PUBLIC_ENDPOINT=http://localhost:9000). Empty: URLs are signed against S3_ENDPOINT.
+   */
+  S3_PUBLIC_ENDPOINT: optional.pipe(z.url().optional()),
   S3_REGION: optional,
   S3_BUCKET: z.string().default('medibook-records'),
   S3_ACCESS_KEY_ID: optional,

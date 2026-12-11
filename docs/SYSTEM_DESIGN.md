@@ -1084,7 +1084,8 @@ Chi tiết triển khai:
 - Key do API cấp: `records/{patientId}/p-{uuid}.{ext}` (bệnh nhân tải lên) hoặc `d-{uuid}` (bác sĩ đính kèm). `POST /records` chỉ nhận key đúng tiền tố của chính bệnh nhân, rồi `HEAD` object để lấy **kích thước và Content-Type thật** (presigned PUT đã ràng buộc cả hai); sai loại hoặc quá 10MB thì xoá object và trả 422/413.
 - Bác sĩ: `GET /doctor/patients/:patientId/records` (ghi `record.list`), `GET /doctor/records/:id/download-url`, `POST /doctor/appointments/:id/records/upload-url` · `POST /doctor/appointments/:id/records` (chỉ khi lịch đã `CHECKED_IN` hoặc `COMPLETED`). "Có lịch với mình" nghĩa là một lịch `CONFIRMED`/`CHECKED_IN`/`COMPLETED`; không thoả thì 404.
 - Bệnh nhân chỉ xoá được tệp mình tải lên (`record.delete`). Admin xem qua `GET /admin/records/:id/download-url`.
-- Dev dùng MinIO trong docker compose (`S3_FORCE_PATH_STYLE=true`); thiếu credential thì API trả 503 `STORAGE_UNAVAILABLE`.
+- Dev dùng MinIO trong docker compose (`S3_FORCE_PATH_STYLE=true`, service `minio-init` tạo 2 bucket); thiếu credential thì API trả 503 `STORAGE_UNAVAILABLE`.
+- `S3_PUBLIC_ENDPOINT` (tuỳ chọn): khi API gọi storage qua host nội bộ (profile `full`: `http://minio:9000`), presigned URL được ký bằng một S3 client thứ hai trỏ vào endpoint trình duyệt thấy (`http://localhost:9000`). Chữ ký gắn với host nên không thể đổi host sau khi ký. HEAD và xoá vẫn dùng `S3_ENDPOINT`.
 
 ---
 
@@ -1108,8 +1109,12 @@ Chi tiết triển khai:
   "requestId": "01J..." }
 ```
 
-**Mã lỗi nghiệp vụ** (định nghĩa trong `packages/shared/src/errors.ts`):
-`SLOT_ALREADY_HELD`, `SLOT_NOT_AVAILABLE`, `SLOT_TOO_SOON`, `HOLD_EXPIRED`, `HOLD_NOT_OWNED`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_NOT_CANCELLABLE`, `PAYMENT_ALREADY_SUCCEEDED`, `PAYMENT_AMOUNT_MISMATCH`, `INVALID_SIGNATURE`, `EMAIL_NOT_VERIFIED`, `INVALID_CREDENTIALS`, `REFRESH_TOKEN_REUSED`, `FORBIDDEN_RESOURCE`, `FILE_TOO_LARGE`, `UNSUPPORTED_FILE_TYPE`.
+**Mã lỗi nghiệp vụ** (nguồn sự thật: `packages/shared/src/errors.ts`, chuỗi tiếng Việt ở `apps/web/src/lib/error-messages.ts`):
+- Booking: `SLOT_ALREADY_HELD`, `SLOT_NOT_AVAILABLE`, `SLOT_TOO_SOON`, `HOLD_EXPIRED`, `HOLD_NOT_OWNED`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_NOT_CANCELLABLE`, `APPOINTMENT_INVALID_TRANSITION`, `CANCELLATION_REFUND_CHANGED`, `SCHEDULE_CONFLICTS_APPOINTMENTS`, `REVIEW_NOT_ALLOWED`, `REVIEW_ALREADY_EXISTS`.
+- Thanh toán: `PAYMENT_ALREADY_SUCCEEDED`, `APPOINTMENT_NOT_PAYABLE`, `PAYMENT_PROVIDER_UNAVAILABLE`, `PAYMENT_AMOUNT_MISMATCH`, `PAYMENT_NOT_REFUNDABLE`, `INVALID_SIGNATURE`.
+- Tài khoản: `EMAIL_NOT_VERIFIED`, `INVALID_CREDENTIALS`, `REFRESH_TOKEN_REUSED`, `EMAIL_ALREADY_EXISTS`, `EMAIL_ALREADY_VERIFIED`, `ACCOUNT_DISABLED`, `INVALID_GOOGLE_TOKEN`, `TOKEN_INVALID_OR_EXPIRED`, `CANNOT_MODIFY_SELF`.
+- File và danh mục: `RECORD_FILE_MISSING`, `STORAGE_UNAVAILABLE`, `FILE_TOO_LARGE`, `UNSUPPORTED_FILE_TYPE`, `SPECIALTY_IN_USE`.
+- Chung: `VALIDATION_FAILED`, `UNAUTHORIZED`, `FORBIDDEN`, `FORBIDDEN_RESOURCE`, `NOT_FOUND`, `CONFLICT`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`.
 
 ### 12.2 Danh sách endpoint
 
@@ -1153,11 +1158,13 @@ Chi tiết triển khai:
 | GET | `/appointments/:id` | Chi tiết (kiểm tra quyền sở hữu), kèm `payment`: payment đã trả (ưu tiên `SUCCEEDED` → `REFUND_PENDING` → `REFUNDED`), nếu không có thì lần thử mới nhất |
 | POST | `/appointments/:id/cancel` | `{ reason }`, hoàn tiền theo chính sách |
 | POST | `/appointments/:id/review` | `{ rating, comment }`, chỉ khi `COMPLETED` |
+| GET | `/payments/providers` | Các cổng đang cấu hình (FE chỉ hiện cổng dùng được) |
 | POST | `/payments` | `{ appointmentId, provider }` → `{ paymentId, payUrl \| clientSecret }` |
+| POST | `/payments/demo/simulate` | `{ txnRef, outcome, sig }`, chỉ khi bật cổng DEMO (mục 8.7) |
 | GET | `/payments/:id` | Trạng thái (trang kết quả gọi lặp hoặc nghe socket) |
 | POST | `/records/upload-url` · POST `/records` | Upload hồ sơ |
 | GET | `/records` · `/records/:id/download-url` · DELETE `/records/:id` | |
-| GET | `/notifications?unread=` · PATCH `/notifications/:id/read` · PATCH `/notifications/read-all` | |
+| GET | `/notifications?unread=` · `/notifications/unread-count` · PATCH `/notifications/:id/read` · PATCH `/notifications/read-all` | Dùng chung cho cả 3 vai trò |
 
 **Bác sĩ**
 
@@ -1174,7 +1181,7 @@ Chi tiết triển khai:
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET/POST/PATCH/DELETE | `/admin/doctors` | Tạo bác sĩ thì gửi lời mời (`POST /admin/doctors/:id/invite` gửi lại). DELETE là **xoá mềm**: khoá tài khoản và ngừng nhận lịch, giữ lịch sử |
+| GET/POST/PATCH/DELETE | `/admin/doctors` · GET `/admin/doctors/:id` | Tạo bác sĩ thì gửi lời mời (`POST /admin/doctors/:id/invite` gửi lại). DELETE là **xoá mềm**: khoá tài khoản và ngừng nhận lịch, giữ lịch sử |
 | GET/POST/PATCH/DELETE | `/admin/specialties` | |
 | GET/PATCH | `/admin/users` | Khoá/mở. Khoá thì tăng `tokenVersion` và thu hồi mọi refresh token; bác sĩ bị khoá thì ngừng nhận lịch. Không tự khoá chính mình (`CANNOT_MODIFY_SELF`) |
 | GET | `/admin/appointments?…` · POST `/admin/appointments/:id/cancel` | |
@@ -1188,8 +1195,9 @@ Chi tiết triển khai:
 | Method | Path |
 |---|---|
 | GET | `/payments/vnpay/ipn` |
-| GET | `/payments/vnpay/verify-return` |
+| GET | `/payments/vnpay/verify-return` (chỉ để hiển thị) |
 | POST | `/payments/momo/ipn` |
+| GET | `/payments/momo/verify-return` (chỉ để hiển thị) |
 | POST | `/payments/stripe/webhook` (raw body) |
 
 **Vận hành:** `GET /health` (Postgres + Redis qua `@nestjs/terminus`), `/admin/queues` (Bull Board).
@@ -1200,27 +1208,31 @@ Chi tiết triển khai:
 
 ### 13.1 Cây route (App Router)
 
+Cây route thực tế (`apps/web/src/app`). Mỗi nhóm vai trò có layout riêng bọc `RoleGate`.
+
 ```
 app/
+├─ page.tsx                          # Trang chủ (Server Component): tìm kiếm, chuyên khoa, 6 bác sĩ nổi bật
+├─ not-found.tsx · error.tsx · global-error.tsx
 ├─ (public)/
-│  ├─ page.tsx                       # Landing: tìm kiếm, chuyên khoa nổi bật, bác sĩ nổi bật
-│  ├─ doctors/page.tsx               # Danh sách + bộ lọc
-│  ├─ doctors/[id]/page.tsx          # Hồ sơ bác sĩ (ISR revalidate 60s) + lưới slot realtime
-│  └─ specialties/[slug]/page.tsx
+│  ├─ doctors/page.tsx               # Danh sách + bộ lọc trên URL (có loading.tsx)
+│  ├─ doctors/[id]/page.tsx          # Hồ sơ bác sĩ (ISR 300s) + lưới slot realtime
+│  ├─ booking/result/page.tsx        # Return URL của cổng thanh toán (chỉ hiển thị)
+│  └─ demo-gateway/page.tsx          # Trang cổng DEMO mô phỏng (mục 8.7)
 ├─ (auth)/login · register · forgot-password · reset-password · verify-email · accept-invite
-├─ booking/
-│  ├─ [appointmentId]/checkout/page.tsx  # Đồng hồ đếm ngược, chọn cổng, tóm tắt
-│  └─ result/page.tsx                    # Return URL của cổng thanh toán
 ├─ (patient)/me/
-│  ├─ appointments/page.tsx · appointments/[id]/page.tsx
-│  ├─ records/page.tsx · notifications/page.tsx · profile/page.tsx
+│  ├─ booking/[id]/page.tsx          # Checkout: đếm ngược theo đồng hồ server, chọn cổng
+│  ├─ appointments/page.tsx · appointments/[id]/page.tsx   # Danh sách, chi tiết (+ .ics)
+│  └─ records/page.tsx · notifications/page.tsx · profile/page.tsx
 ├─ (doctor)/doctor/
-│  ├─ page.tsx                       # Dashboard hôm nay (realtime)
-│  ├─ appointments/page.tsx · schedule/page.tsx · patients/[id]/page.tsx · profile/page.tsx
+│  ├─ page.tsx                       # Lịch hôm nay (realtime): check-in, hoàn thành, không đến
+│  └─ schedule/page.tsx · notifications/page.tsx · account/page.tsx
 └─ (admin)/admin/
-   ├─ page.tsx                       # KPI + biểu đồ
-   ├─ doctors/ · specialties/ · users/ · appointments/ · payments/ · audit-logs/
+   ├─ page.tsx                       # KPI + biểu đồ (có loading.tsx)
+   └─ doctors/ · specialties/ · users/ · appointments/ · payments/ · audit-logs/ · notifications/ · account/
 ```
+
+Khác với bản thiết kế ban đầu: không có `specialties/[slug]` (lọc bằng `/doctors?specialty=`), không có trang riêng `doctor/appointments` và `doctor/patients/[id]` (hồ sơ bệnh nhân mở trong dashboard hôm nay).
 
 ### 13.2 Quản lý state
 
@@ -1305,9 +1317,14 @@ Mục tiêu coverage: ≥ 80% cho `booking`, `payments`, `auth`. Các module cò
 | postgres | `postgres:16-alpine` | 5432 |
 | redis | `redis:7-alpine` với `--maxmemory-policy noeviction --appendonly yes` | 6379 |
 | mailpit | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) |
-| api, worker, web | build từ `docker/` (profile `full`, tuỳ chọn) | 4000, —, 3000 |
+| minio + minio-init | `pgsty/minio`, `pgsty/mc` (image `minio/*` không còn trên Docker Hub) | 9000 (S3), 9001 (console) |
+| migrate, seed, api, worker, web | build từ `docker/` (profile `full`, tuỳ chọn) | —, —, 4000, —, 3000 |
 
-Dev thường chỉ chạy `docker compose up -d postgres redis mailpit`, còn `pnpm dev` chạy app trên máy để có hot reload.
+Dev thường chỉ chạy `docker compose up -d postgres redis mailpit minio minio-init`, còn `pnpm dev` chạy app trên máy để có hot reload.
+
+**Profile `full`** (`docker compose --profile full up -d --build`): chạy trọn bộ trong container, máy không cần Node. Thứ tự: `migrate` (`prisma migrate deploy`) → `seed` (seed gốc + `seed:demo`, chạy từ stage `builder` vì cần `tsx`) → `api`, `worker` → `web`. Đây là chế độ demo local, không phải production: `NODE_ENV=development`, bật cổng DEMO, `S3_ENDPOINT=http://minio:9000` + `S3_PUBLIC_ENDPOINT=http://localhost:9000`, `TRUST_PROXY=1` (trình duyệt → rewrite của web → API). `apps/api/.env` là tuỳ chọn: có thì khoá sandbox trong đó được dùng, còn các giá trị nối container ở `environment` luôn thắng. Profile này dùng chung volume Postgres với dev, nên `seed` sẽ thay dữ liệu demo `MB0…` trong DB dev.
+
+**Kiểm thử:** API e2e chạy trên DB `medibook_test` + Redis DB 1 (`apps/api/test/e2e-env.js` từ chối trỏ vào DB dev); tạo/cập nhật bằng `pnpm --filter api test:e2e:prepare`.
 
 ### 17.2 Docker image
 
@@ -1325,7 +1342,7 @@ Dev thường chỉ chạy `docker compose up -d postgres redis mailpit`, còn `
 5. `turbo build`
 6. (nhánh `main`) Playwright E2E với docker compose
 
-**Deploy:**
+**Deploy** (đã chuẩn bị, **chưa triển khai thật**: dự án hiện chỉ chạy local, xem `docs/DEPLOY.md`):
 
 | Thành phần | Nơi | Cách |
 |---|---|---|
@@ -1340,7 +1357,7 @@ Dev thường chỉ chạy `docker compose up -d postgres redis mailpit`, còn `
 
 | Môi trường | Thanh toán | Email | Ghi chú |
 |---|---|---|---|
-| local | VNPay sandbox + cloudflared tunnel | Mailpit | Seed dữ liệu mẫu |
+| local | Cổng DEMO offline (mặc định); VNPay sandbox nếu có khoá + tunnel | Mailpit | `prisma db seed` + `seed:demo` |
 | staging (tuỳ chọn) | Sandbox | Resend (domain test) | Vercel preview + Railway |
 | production (demo) | Sandbox/test mode | Resend | Có tài khoản demo cho 3 vai trò |
 
@@ -1357,6 +1374,7 @@ API_PUBLIC_URL=http://localhost:4000    # dùng cho IPN URL (dev: URL của tunn
 DATABASE_URL=postgresql://medibook:medibook@localhost:5432/medibook
 REDIS_URL=redis://localhost:6379
 CLINIC_TIMEZONE=Asia/Ho_Chi_Minh
+CLINIC_ADDRESS="Phòng khám MediBook, …"   # địa điểm trong email và file .ics
 BOOKING_HOLD_TTL_SECONDS=600
 CANCEL_FULL_REFUND_HOURS=24                # bệnh nhân huỷ trước >= N giờ thì hoàn 100%
 RATE_LIMIT_PER_MINUTE=100                  # giới hạn chung mỗi IP mỗi phút
@@ -1364,7 +1382,8 @@ LOG_LEVEL=info                             # silent khi NODE_ENV=test
 BOOKING_HOLD_GRACE_SECONDS=120
 BOOKING_MIN_LEAD_MINUTES=30
 BOOKING_OPEN_DAYS=30
-RUN_WORKER_IN_API=false
+RUN_WORKER_IN_API=false                    # dev đặt true để một process `pnpm dev` chạy cả worker
+TRUST_PROXY=loopback                       # số hop proxy; bắt buộc và khác `true` khi production
 
 JWT_ACCESS_SECRET=
 JWT_ACCESS_TTL=15m
@@ -1382,18 +1401,24 @@ MOMO_ACCESS_KEY=
 MOMO_SECRET_KEY=
 MOMO_ENDPOINT=https://test-payment.momo.vn
 MOMO_REDIRECT_URL=http://localhost:3000/booking/result
+MOMO_IPN_URL=                              # URL công khai của POST /payments/momo/ipn; trống thì tắt MoMo
 
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 
-S3_ENDPOINT=                            # để trống nếu dùng AWS; điền endpoint R2 nếu dùng R2
-S3_REGION=
+PAYMENT_DEMO_ENABLED=false                 # cổng DEMO offline (mục 8.7); API từ chối khởi động nếu bật ở production
+PAYMENT_DEMO_SECRET=                       # >= 32 ký tự, bắt buộc khi bật DEMO
+
+# Mặc định dev trỏ MinIO local; khi deploy đổi sang R2 (xem comment trong apps/api/.env.example)
+S3_ENDPOINT=http://localhost:9000
+S3_PUBLIC_ENDPOINT=                        # chỉ khi API gọi storage qua host nội bộ (profile `full`), mục 11
+S3_REGION=us-east-1
 S3_BUCKET=medibook-records
-S3_ACCESS_KEY_ID=
-S3_SECRET_ACCESS_KEY=
-S3_FORCE_PATH_STYLE=false                  # true cho MinIO khi dev
+S3_ACCESS_KEY_ID=medibook
+S3_SECRET_ACCESS_KEY=medibook-secret
+S3_FORCE_PATH_STYLE=true                   # true cho MinIO; R2/AWS để false
 S3_AVATAR_BUCKET=medibook-avatars          # bucket đọc công khai cho avatar
-S3_AVATAR_PUBLIC_URL=                      # URL trình duyệt tải avatar; trống thì tắt upload avatar
+S3_AVATAR_PUBLIC_URL=http://localhost:9000/medibook-avatars   # trống thì tắt upload avatar
 BULL_BOARD_USER=admin
 BULL_BOARD_PASSWORD=                       # để trống thì không mount Bull Board
 
@@ -1402,7 +1427,8 @@ RESEND_API_KEY=                          # trống → dùng SMTP
 SMTP_HOST=localhost
 SMTP_PORT=1025
 
-SENTRY_DSN=
+SENTRY_DSN=                              # chưa dùng (NEXT_STEPS P3-4)
+SEED_DEMO_PASSWORD=MediBook@123          # mật khẩu các tài khoản seed (chỉ dev)
 
 # ---------- apps/web ----------
 API_INTERNAL_URL=http://localhost:4000  # đích của rewrites (server-side)

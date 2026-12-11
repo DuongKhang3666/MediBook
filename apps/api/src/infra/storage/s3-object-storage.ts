@@ -22,10 +22,15 @@ const hasCredentials = (config: AppConfigService) =>
 /**
  * AWS S3, Cloudflare R2 (S3_ENDPOINT) or MinIO in dev (S3_FORCE_PATH_STYLE). One instance per
  * bucket; both buckets share the endpoint and credentials.
+ *
+ * Presigned URLs are signed against S3_PUBLIC_ENDPOINT when it is set: the signature covers the
+ * host, so a URL signed for an internal host (http://minio:9000 inside docker compose) cannot be
+ * rewritten for the browser afterwards. HEAD and DELETE keep using S3_ENDPOINT.
  */
 export class S3ObjectStorage extends ObjectStorage {
   readonly configured: boolean;
   private clientInstance: S3Client | null = null;
+  private signerInstance: S3Client | null = null;
 
   constructor(
     private readonly config: AppConfigService,
@@ -37,19 +42,29 @@ export class S3ObjectStorage extends ObjectStorage {
 
   /** Created on first use, so an unconfigured dev or test environment never touches the SDK. */
   private get client(): S3Client {
-    if (!this.clientInstance) {
-      this.clientInstance = new S3Client({
-        // R2 accepts "auto"; an empty value from .env must not reach the SDK.
-        region: this.config.get('S3_REGION') || 'auto',
-        endpoint: this.config.get('S3_ENDPOINT') || undefined,
-        forcePathStyle: this.config.get('S3_FORCE_PATH_STYLE'),
-        credentials: {
-          accessKeyId: this.config.get('S3_ACCESS_KEY_ID') ?? '',
-          secretAccessKey: this.config.get('S3_SECRET_ACCESS_KEY') ?? '',
-        },
-      });
-    }
+    this.clientInstance ??= this.createClient(this.config.get('S3_ENDPOINT'));
     return this.clientInstance;
+  }
+
+  /** Signs browser-facing URLs; the same client as `client` unless S3_PUBLIC_ENDPOINT is set. */
+  private get signer(): S3Client {
+    const publicEndpoint = this.config.get('S3_PUBLIC_ENDPOINT');
+    if (!publicEndpoint) return this.client;
+    this.signerInstance ??= this.createClient(publicEndpoint);
+    return this.signerInstance;
+  }
+
+  private createClient(endpoint: string | undefined): S3Client {
+    return new S3Client({
+      // R2 accepts "auto"; an empty value from .env must not reach the SDK.
+      region: this.config.get('S3_REGION') || 'auto',
+      endpoint: endpoint || undefined,
+      forcePathStyle: this.config.get('S3_FORCE_PATH_STYLE'),
+      credentials: {
+        accessKeyId: this.config.get('S3_ACCESS_KEY_ID') ?? '',
+        secretAccessKey: this.config.get('S3_SECRET_ACCESS_KEY') ?? '',
+      },
+    });
   }
 
   async presignPut(
@@ -64,7 +79,7 @@ export class S3ObjectStorage extends ObjectStorage {
       ContentType: mimeType,
       ContentLength: sizeBytes,
     });
-    const url = await getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    const url = await getSignedUrl(this.signer, command, { expiresIn: ttlSeconds });
     return { url, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
   }
 
@@ -76,7 +91,7 @@ export class S3ObjectStorage extends ObjectStorage {
         ? `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`
         : undefined,
     });
-    const url = await getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    const url = await getSignedUrl(this.signer, command, { expiresIn: ttlSeconds });
     return { url, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
   }
 

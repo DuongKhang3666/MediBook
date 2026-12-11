@@ -186,6 +186,8 @@ Ký hiệu chủ sở hữu theo CLAUDE.md: **Main** = session chính, **BR** = 
 - Thêm vào `env.ts` + `.env.example`.
 - **Xong khi:** `docker compose --profile full up -d --build` rồi seed, đặt lịch DEMO và upload hồ sơ chạy được mà không cần Node trên máy. Đây là cách "một lệnh" để nhà tuyển dụng tự chạy thử.
 
+- **Ghi chú 2026-12-12 (session 7):** đã làm. Thêm service `migrate` và `seed` (chạy từ stage `builder` vì cần `tsx`) vào profile `full`; profile chạy `NODE_ENV=development` với cổng DEMO bật sẵn, `apps/api/.env` là tuỳ chọn. Logger chỉ dùng `pino-pretty` khi gói có mặt (image prod không có devDependency). Đã chạy thử: đăng nhập → giữ chỗ → DEMO → `CONFIRMED`, email kèm `.ics` trong Mailpit, upload và tải lại PDF qua `localhost:9000`. Image builder dùng cho `seed` nặng ~2,6 GB.
+
 #### P1-9. README cho demo local + GIF (DS, người dùng quay GIF)
 - Viết lại phần "Chạy local" thành kịch bản demo 5 phút: tài khoản seed của từng vai trò, các bước đặt lịch bằng cổng DEMO, mở 2 trình duyệt xem realtime, xem email ở Mailpit, đăng nhập admin xem thống kê, Bull Board.
 - Ghi rõ: "Dự án chạy local, chưa triển khai công khai". Phần VPS chuyển thành mục phụ "Triển khai (đã chuẩn bị, chưa chạy thật)" trỏ sang `docs/DEPLOY.md`.
@@ -267,8 +269,8 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P1-5 | Dashboard bác sĩ tự làm mới | P1 | [x] |
 | P1-6 | Seed dữ liệu demo | P1 | [x] |
 | P1-7 | Thông báo admin cho sự cố thanh toán | P1 | [x] |
-| P1-8 | docker compose `full` chạy trọn bộ (S3_PUBLIC_ENDPOINT) | P1 | [ ] |
-| P1-9 | README kịch bản demo local + GIF | P1 | [ ] |
+| P1-8 | docker compose `full` chạy trọn bộ (S3_PUBLIC_ENDPOINT) | P1 | [x] |
+| P1-9 | README kịch bản demo local + GIF | P1 | [x] (GIF: người dùng) |
 | P2-1 | Chặn đổi lịch mẫu khi có lịch CONFIRMED | P2 | [x] |
 | P2-2 | repair-events retry job failed | P2 | [x] |
 | P2-3 | Rate limit Socket.IO | P2 | [x] |
@@ -279,8 +281,8 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P3-2 | k6 | P3 | [ ] |
 | P3-3 | Trường mới cho Payment | P3 | [ ] |
 | P3-4 | Bỏ SENTRY_DSN | P3 | [ ] |
-| P3-5 | Đánh dấu deploy là "để dành" | P3 | [ ] |
+| P3-5 | Đánh dấu deploy là "để dành" | P3 | [x] |
 | P3-6 | Toast, dark mode, next/image | P3 | [ ] |
 | P3-7 | Báo cáo coverage | P3 | [ ] |
 | P3-8 | Outbox thật | P3 | [ ] |
-| P3-9 | Đồng bộ SYSTEM_DESIGN | P3 | [ ] |
+| P3-9 | Đồng bộ SYSTEM_DESIGN | P3 | [x] (trừ P0-4, chưa làm) |
