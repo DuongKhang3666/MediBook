@@ -55,22 +55,34 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private async resolve(token: string): Promise<AuthPrincipal | null> {
-    let claims: AccessTokenClaims;
-    try {
-      claims = await this.jwt.verifyAsync<AccessTokenClaims>(token, { algorithms: ['HS256'] });
-    } catch {
-      return null;
-    }
-    if (typeof claims.sub !== 'string' || typeof claims.tv !== 'number') return null;
-
-    const user = await this.prisma.user.findUnique({
-      where: { id: claims.sub },
-      select: { id: true, role: true, isActive: true, tokenVersion: true },
-    });
-    if (!user || !user.isActive || user.tokenVersion !== claims.tv) return null;
-    return { id: user.id, role: user.role as Role };
+  private resolve(token: string): Promise<AuthPrincipal | null> {
+    return resolveAccessToken(this.jwt, this.prisma, token);
   }
+}
+
+/**
+ * Verifies an access token (HS256) and re-reads the user: null when the token is invalid, the
+ * user is inactive or `tokenVersion` changed. Shared with the Socket.IO handshake (SYSTEM_DESIGN 7.2).
+ */
+export async function resolveAccessToken(
+  jwt: JwtService,
+  prisma: PrismaService,
+  token: string,
+): Promise<AuthPrincipal | null> {
+  let claims: AccessTokenClaims;
+  try {
+    claims = await jwt.verifyAsync<AccessTokenClaims>(token, { algorithms: ['HS256'] });
+  } catch {
+    return null;
+  }
+  if (typeof claims.sub !== 'string' || typeof claims.tv !== 'number') return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: claims.sub },
+    select: { id: true, role: true, isActive: true, tokenVersion: true },
+  });
+  if (!user || !user.isActive || user.tokenVersion !== claims.tv) return null;
+  return { id: user.id, role: user.role as Role };
 }
 
 function extractBearer(header: string | undefined): string | undefined {

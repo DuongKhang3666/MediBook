@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 import { onSessionExpired, refreshSession } from '@/lib/api-client';
+import { disconnectNotifications, reconnectNotifications } from '@/lib/socket';
 import { authApi } from './api/auth-api';
 
 export const SESSION_QUERY_KEY = ['auth', 'session'] as const;
@@ -52,6 +53,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => onSessionExpired(() => setUser(null)), [setUser]);
+
+  // The /notifications socket follows the signed-in user (SYSTEM_DESIGN 7.2): a new user means a
+  // new handshake with their token; no user means no socket.
+  const userId = session.data?.id ?? null;
+  useEffect(() => {
+    if (userId) reconnectNotifications();
+    else disconnectNotifications();
+  }, [userId]);
 
   const value = useMemo<AuthContextValue>(() => {
     const user = session.data ?? null;

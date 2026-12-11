@@ -119,4 +119,18 @@ pnpm --filter web test:e2e
   - **Điều kiện cho Phase 3:** transaction hold phải kiểm tra lại `Slot.status = AVAILABLE` sau khi insert appointment (regen có thể vừa chặn slot); nếu không còn AVAILABLE thì rollback và nhả hold. Lịch `CONFIRMED` bị ngày nghỉ đè lên mới chỉ log cảnh báo (TODO Phase 3/4: huỷ + hoàn 100% + báo bệnh nhân).
   - Web: `/doctors` (bộ lọc trên URL), `/doctors/[id]` (Server Component + ISR 300s, lưới slot client chỉ xem), `/doctor/schedule` (lịch tuần, ngày nghỉ, phí/thời lượng). `apiFetchEnvelope` cho danh sách phân trang.
   - Nợ kỹ thuật nhỏ: hai bộ helper ngày giờ (`common/time/clinic-time.ts` dùng Intl, `slots/slot-computation.ts` dùng date-fns-tz) nên gộp lại khi tiện.
-- [ ] Phase 3: Giữ chỗ & realtime
+- [x] Phase 3: Booking engine + realtime (2026-12-11)
+  - API: `POST /appointments/hold`, `DELETE /appointments/:id/hold`, `GET /appointments/me?status=&scope=upcoming|past`, `GET /appointments/:id` (chủ sở hữu, bác sĩ của lịch hoặc admin; người khác nhận 404). Job `expire-hold` (`expire-{id}`, delay TTL+GRACE) do processor của queue `booking` xử lý.
+  - Đủ 3 lớp chống double-booking: Redis `SET NX` → partial unique index (P2002 → 409) → conditional `AVAILABLE→BOOKED`. Mỗi bệnh nhân chỉ có 1 hold, được đảm bảo trong DB (advisory lock theo bệnh nhân + huỷ hold cũ trong cùng transaction). Giữ lại đúng slot mình đang giữ thì trả về hold cũ.
+  - **Thứ tự khoá toàn cục: Payment → Appointment → Slot** (`booking/booking-locks.ts`). Phase 4: transaction IPN phải `SELECT … FOR UPDATE` dòng Payment **trước** khi gọi `confirmInTx`.
+  - Cho Phase 4: `AppointmentLifecycleService.confirmInTx(tx, appointmentId)` → `'CONFIRMED'|'ALREADY_CONFIRMED'|'CONFLICT'` (savepoint, không ghi Payment) và `afterConfirmed(appointmentId)` sau commit (xem SYSTEM_DESIGN 6.5).
+  - Socket.IO: `/booking` (không cần đăng nhập, tối đa 7 room) và `/notifications` (xác thực JWT lúc handshake qua `resolveAccessToken`). Redis adapter; mọi emit (cả API lẫn worker) đều đi qua `RealtimeEmitter` (redis-emitter). Regen emit `slots:changed` theo ngày.
+  - Web: chọn slot → `HoldPanel` → `/me/booking/[id]` (đếm ngược theo đồng hồ server: `lib/server-clock.ts` lấy `serverNow` hoặc header `Date`), `/me/appointments`. Lưới slot join room trước rồi mới fetch, có thông báo `aria-live` "vừa có người chọn". Socket `/notifications` theo user đang đăng nhập.
+  - Review: sửa deadlock thứ tự khoá (có e2e chạy đua IPN với release), slot kẹt HELD, side-effect khi dọn hold quá hạn, socket reconnect bị throttle, release của người khác trả 404, listener `error` cho Redis adapter.
+  - Chuyển sang phase sau:
+    - Phase 4: `reconcile-payments` quét hold `PENDING_PAYMENT` quá `holdExpiresAt + GRACE` (phòng khi lên lịch job expire lỗi). `confirmInTx` chưa kiểm tra trùng giờ hay giờ khám đã qua khi IPN đến muộn.
+    - Phase 4/6: huỷ lịch `CONFIRMED` (hoàn tiền theo chính sách). Lịch `CONFIRMED` bị ngày nghỉ đè lên vẫn chỉ log cảnh báo.
+    - Phase 5: nhắc lịch, `notification:new`, email xác nhận, no-show.
+    - Phase 7: rate limit cho `POST /appointments/hold`.
+    - Mã lỗi khi vượt số room socket dùng tạm `TOO_MANY_REQUESTS`.
+- [ ] Phase 4: Thanh toán

@@ -682,7 +682,7 @@ POST /appointments/hold { slotId, reason }   (Patient)
    bệnh nhân không có lịch khác trùng giờ.
 2. Nếu bệnh nhân đang có hold khác (patient:hold:{userId}) → release hold cũ (mục 6.6).
 3. appointmentId = cuid()
-4. ok = SET slot:hold:{slotId} appointmentId NX PX (HOLD_TTL + GRACE)    // 10' + 2'
+4. ok = SET slot:hold:{slotId} "hold:{appointmentId}:{userId}" NX PX (HOLD_TTL + GRACE)    // 10' + 2'
    - !ok → 409 SLOT_ALREADY_HELD
 5. Transaction:
    - Chuyển các appointment PENDING_PAYMENT của slot này đã quá holdExpiresAt + GRACE sang EXPIRED
@@ -691,7 +691,7 @@ POST /appointments/hold { slotId, reason }   (Patient)
    - Lỗi → compare-and-delete hold ở bước 4 → ném lỗi
 6. SET patient:hold:{userId} appointmentId PX (HOLD_TTL + GRACE)
 7. Sau commit:
-   - queue.add('expire-hold', { appointmentId }, { delay: HOLD_TTL + GRACE, jobId: `expire:${appointmentId}` })
+   - queue.add('expire-hold', { appointmentId }, { delay: HOLD_TTL + GRACE, jobId: `expire-${appointmentId}` })
    - emit slot:held { slotId, holdExpiresAt } → room doctor:{doctorId}:{date}
 8. 201 { appointmentId, holdExpiresAt, serverNow }
 ```
@@ -743,6 +743,13 @@ await prisma.$transaction(async (tx) => {
 ```
 
 Nếu partial unique index (lớp 2) ném lỗi `P2002`, xử lý giống nhánh `CONFLICT`.
+
+**Cách đã triển khai (Phase 3, `modules/booking/appointment-lifecycle.service.ts`).** Phần đặt chỗ tách ra thành hai hàm để module thanh toán gọi:
+
+- `confirmInTx(tx, appointmentId): Promise<'CONFIRMED' | 'ALREADY_CONFIRMED' | 'CONFLICT'>`. Module thanh toán gọi hàm này **bên trong transaction của chính nó**, sau khi đã khoá dòng `Payment`. Hàm khoá appointment, rồi cập nhật slot (`AVAILABLE → BOOKED`) và appointment (`PENDING_PAYMENT|EXPIRED → CONFIRMED`) sau một `SAVEPOINT`. Nếu một trong hai không khớp, hoặc dính P2002 (IPN đến muộn trong lúc người khác đang giữ slot), hàm rollback về savepoint và trả `CONFLICT`. Như vậy slot không bao giờ bị `BOOKED` mà không có lịch, và transaction của module thanh toán vẫn dùng tiếp được. Hàm **không** ghi `Payment`.
+- `afterConfirmed(appointmentId)` chạy sau commit. Hàm này không ném lỗi và gọi lại nhiều lần cũng an toàn: xoá hold key, gỡ job `expire-{id}`, emit `slot:booked`, `appointment:updated` (cho bệnh nhân) và `appointment:new` (cho bác sĩ).
+
+Còn lại module thanh toán làm: cập nhật trạng thái `Payment` theo kết quả, và với `CONFLICT` thì chuyển sang `REFUND_PENDING` rồi enqueue refund.
 
 ### 6.6 Nhả chỗ (release)
 
@@ -947,7 +954,7 @@ interface PaymentProviderAdapter {
 
 | Queue | Job | Kích hoạt | jobId (idempotent) | Ghi chú |
 |---|---|---|---|---|
-| `booking` | `expire-hold` | Delay `HOLD_TTL + GRACE` sau khi hold | `expire:{apptId}` | Remove khi confirm hoặc cancel |
+| `booking` | `expire-hold` | Delay `HOLD_TTL + GRACE` sau khi hold | `expire-{apptId}` | Remove khi confirm hoặc cancel |
 | `booking` | `generate-slots` | Repeatable 00:10 hằng ngày | `generate-slots:{yyyyMMdd}` | Sinh tiếp tới N+30 ngày |
 | `booking` | `regenerate-doctor-slots` | Bác sĩ sửa lịch mẫu hoặc ngày nghỉ | `regen:{doctorId}:{ts}` | |
 | `booking` | `mark-no-show` | Delay tới `endAt + 30'` | `noshow:{apptId}` | |

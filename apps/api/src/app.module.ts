@@ -11,12 +11,14 @@ import { CacheModule } from './infra/cache/cache.service';
 import { BookingJobsModule } from './infra/queue/booking-jobs.producer';
 import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
+import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DoctorsModule } from './modules/doctors/doctors.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SpecialtiesModule } from './modules/specialties/specialties.module';
 import { HealthModule } from './modules/health/health.module';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module';
+import { RealtimeEmitterModule, RealtimeGatewaysModule } from './modules/realtime/realtime.module';
 import { SlotsModule } from './modules/slots/slots.module';
 import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
 import { UsersModule } from './modules/users/users.module';
@@ -28,6 +30,7 @@ import { UsersModule } from './modules/users/users.module';
     RedisModule,
     QueueModule,
     BookingJobsModule,
+    RealtimeEmitterModule,
     CacheModule,
     HealthModule,
     AuthModule,
@@ -41,6 +44,8 @@ import { UsersModule } from './modules/users/users.module';
       (env) => env.RUN_WORKER_IN_API === 'true',
     ),
     SlotsModule,
+    AppointmentsModule,
+    RealtimeGatewaysModule,
     ConditionalModule.registerWhen(SlotsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
   ],
   providers: [

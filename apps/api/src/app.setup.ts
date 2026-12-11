@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { AppConfigService } from './config/app-config.service';
+import { setupRealtime } from './modules/realtime/redis-io.adapter';
 
 /** Shared HTTP setup used by main.ts and e2e tests. */
 export function setupApp(app: INestApplication): void {
@@ -19,6 +20,8 @@ export function setupApp(app: INestApplication): void {
   app.use(cookieParser());
   app.enableCors({ origin: config.get('APP_URL'), credentials: true });
   app.enableShutdownHooks();
+  // Socket.IO gateways share the HTTP server; events fan out through Redis (SYSTEM_DESIGN 7.3).
+  setupRealtime(app);
 
   if (config.get('NODE_ENV') !== 'production') {
     const doc = SwaggerModule.createDocument(

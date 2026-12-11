@@ -1,4 +1,5 @@
 import type { ApiErrorBody, AuthResponse, ErrorCode } from '@medibook/shared';
+import { syncFromDateHeader } from './server-clock';
 
 /**
  * Fetch wrapper for `/api/v1` (same origin via Next.js rewrites, SYSTEM_DESIGN 10.2).
@@ -104,6 +105,7 @@ export async function apiFetchEnvelope<E extends { data: unknown }>(
   options: RequestOptions = {},
 ): Promise<E> {
   let res = await send(path, options);
+  syncFromDateHeader(res.headers.get('date'));
   if (res.status === 401 && accessToken !== null && !isSessionEndpoint(path)) {
     const session = await refreshSession();
     if (!session) {

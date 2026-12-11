@@ -55,7 +55,7 @@ export default async function DoctorPage({ params }: Props) {
       </section>
 
       {doctor.isAcceptingBookings ? (
-        <DoctorSlots doctorId={doctor.id} />
+        <DoctorSlots doctorId={doctor.id} fee={doctor.consultationFee} />
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           Bác sĩ đang tạm ngừng nhận lịch khám.

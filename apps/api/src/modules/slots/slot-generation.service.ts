@@ -5,8 +5,9 @@ import type Redis from 'ioredis';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { REDIS } from '../../infra/redis/redis.module';
+import { RealtimeEmitter } from '../realtime/realtime-emitter';
 import { Clock } from './clock';
-import { computeSlots, type TimeRange } from './slot-computation';
+import { clinicDateOf, computeSlots, type TimeRange } from './slot-computation';
 import { regenLockValue, releaseHoldIfOwner, slotHoldKey } from './slot-hold';
 import {
   deletionCandidates,
@@ -57,6 +58,7 @@ export class SlotGenerationService {
     private readonly config: AppConfigService,
     private readonly clock: Clock,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly emitter: RealtimeEmitter,
   ) {}
 
   /** `generate-slots`: extend every bookable doctor's slots to today + BOOKING_OPEN_DAYS. */
@@ -93,16 +95,18 @@ export class SlotGenerationService {
 
   /** Create-only: adds missing slots, never deletes or changes existing ones. */
   async generateForDoctor(doctorId: string): Promise<GenerateResult> {
-    return this.prisma.$transaction(async (tx) => {
+    const { result, changed } = await this.prisma.$transaction(async (tx) => {
       await lockDoctor(tx, doctorId);
       const now = this.clock.now();
       const state = await this.loadSchedule(tx, doctorId, now);
-      if (!state || !state.bookable) return { doctorId, created: 0 };
+      if (!state || !state.bookable) return { result: { doctorId, created: 0 }, changed: [] };
       const existing = await loadExisting(tx, doctorId, now);
       const toCreate = planCreateOnly(existing, state.computed, now);
       const created = await createSlots(tx, doctorId, toCreate);
-      return { doctorId, created };
+      return { result: { doctorId, created }, changed: created > 0 ? toCreate : [] };
     }, TX_OPTIONS);
+    this.emitSlotsChanged(doctorId, changed);
+    return result;
   }
 
   /**
@@ -128,7 +132,7 @@ export class SlotGenerationService {
     /** Hold keys we keep until they expire: set only once the transaction has committed. */
     let keepKeys = new Set<string>();
     try {
-      const { result, deletedIds } = await this.prisma.$transaction(async (tx) => {
+      const { result, deletedIds, changed } = await this.prisma.$transaction(async (tx) => {
         await lockDoctor(tx, doctorId);
         const now = this.clock.now();
         const state = await this.loadSchedule(tx, doctorId, now);
@@ -141,7 +145,8 @@ export class SlotGenerationService {
           heldSkipped: 0,
           bookedConflicts: [],
         };
-        if (!state) return { result: empty, deletedIds: [] }; // doctor gone: slots cascaded
+        // Doctor gone: slots cascaded, nobody can watch their days any more.
+        if (!state) return { result: empty, deletedIds: [], changed: [] };
 
         await tx.$queryRaw`
           SELECT id FROM "Slot"
@@ -168,9 +173,12 @@ export class SlotGenerationService {
         const survivors = await loadExisting(tx, doctorId, now);
         const surviving = new Set(survivors.map((s) => s.id));
         const deletedIds = lockable.filter((id) => !surviving.has(id));
+        const startOf = new Map(existing.map((s) => [s.id, s]));
+        /** Slots whose day must be refetched by clients (SYSTEM_DESIGN 6.1). */
+        const changed: TimeRange[] = deletedIds.flatMap((id) => startOf.get(id) ?? []);
 
         // Not accepting bookings: only free future slots are removed (holds may still finish).
-        if (!state.bookable) return { result: outcome, deletedIds };
+        if (!state.bookable) return { result: outcome, deletedIds, changed };
 
         const plan = planFullReconcile(survivors, computed, now);
         const blocked = await setStatus(tx, plan.block, SlotStatus.AVAILABLE, SlotStatus.BLOCKED);
@@ -181,6 +189,11 @@ export class SlotGenerationService {
           SlotStatus.AVAILABLE,
         );
         const created = await createSlots(tx, doctorId, plan.create);
+        for (const id of [...plan.block, ...plan.unblock]) {
+          const slot = startOf.get(id);
+          if (slot) changed.push(slot);
+        }
+        if (created > 0) changed.push(...plan.create);
         return {
           result: {
             ...outcome,
@@ -190,6 +203,7 @@ export class SlotGenerationService {
             bookedConflicts: plan.bookedConflicts,
           },
           deletedIds,
+          changed,
         };
       }, TX_OPTIONS);
       keepKeys = new Set(deletedIds.map(slotHoldKey));
@@ -202,7 +216,7 @@ export class SlotGenerationService {
             `schedule kept: ${result.bookedConflicts.join(', ')}`,
         );
       }
-      // TODO(phase-3): after commit, emit `slot:blocked` / slots-changed to doctor:{id}:{date} rooms.
+      this.emitSlotsChanged(doctorId, changed);
       this.logger.log(
         `regenerate ${doctorId}: +${result.created} -${result.deleted} blocked=${result.blocked} ` +
           `unblocked=${result.unblocked} heldSkipped=${result.heldSkipped}`,
@@ -214,6 +228,16 @@ export class SlotGenerationService {
         lockValue,
       );
     }
+  }
+
+  /** After commit: one `slots:changed` per affected clinic day (deduplicated). */
+  private emitSlotsChanged(doctorId: string, slots: readonly TimeRange[]): void {
+    if (slots.length === 0) return;
+    const timeZone = this.config.get('CLINIC_TIMEZONE');
+    this.emitter.slotsChanged(
+      doctorId,
+      slots.map((s) => clinicDateOf(s.startAt, timeZone)),
+    );
   }
 
   /** SET NX each candidate's hold key; returns the slot ids we now own. */

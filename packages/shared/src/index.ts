@@ -1,5 +1,6 @@
 export * from './enums';
 export * from './errors';
+export * from './schemas/appointments';
 export * from './schemas/auth';
 export * from './schemas/catalog';
 export * from './schemas/common';

@@ -2,7 +2,10 @@
 
 import type { SlotView } from '@medibook/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import Link from 'next/link';
+import { useRef, useState } from 'react';
+import { useSlotSocket } from '@/features/booking/hooks/use-slot-socket';
+import { HoldPanel } from '@/features/appointments/components/hold-panel';
 import { describeError } from '@/features/auth/components/form-error';
 import { clinicHour, clinicToday, formatClinicDate, formatTime } from '@/lib/format';
 import { catalogApi, catalogKeys } from '../api/catalog-api';
@@ -29,14 +32,15 @@ const STATUS_LABEL: Record<SlotView['status'], string> = {
 };
 
 /**
- * Month availability + the day's slot grid (SYSTEM_DESIGN 13.3). Read-only in Phase 2;
- * Phase 3 makes AVAILABLE slots selectable (hold) and patches state from the socket.
+ * Month availability + the day's slot grid (SYSTEM_DESIGN 13.3). AVAILABLE slots are selectable;
+ * the hold panel places the hold.
  */
-export function DoctorSlots({ doctorId }: { doctorId: string }) {
+export function DoctorSlots({ doctorId, fee }: { doctorId: string; fee: number }) {
   const today = clinicToday();
   const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const [picked, setPicked] = useState<string | null>(null);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
 
   const availability = useQuery({
     queryKey: catalogKeys.availability(doctorId, month),
@@ -45,16 +49,35 @@ export function DoctorSlots({ doctorId }: { doctorId: string }) {
   const days = availability.data?.days ?? [];
   const date = picked ?? days[0]?.date ?? null;
 
+  const [announcement, setAnnouncement] = useState('');
+  /** Slot this tab is holding right now, so its own `slot:held` event is not announced. */
+  const ownHold = useRef<string | null>(null);
+  // Join the day's room before fetching, so no event falls between fetch and join (7.4).
+  const { ready } = useSlotSocket(doctorId, date, {
+    onRemoteHold: (slotId) => {
+      if (slotId === ownHold.current) return;
+      const s = slots.data?.slots.find((x) => x.id === slotId);
+      if (s) setAnnouncement(`Khung giờ ${formatTime(s.startAt)} vừa có người chọn`);
+    },
+    onBooked: (slotId) => {
+      const s = slots.data?.slots.find((x) => x.id === slotId);
+      if (s) setAnnouncement(`Khung giờ ${formatTime(s.startAt)} vừa được đặt`);
+    },
+  });
   const slots = useQuery({
     queryKey: catalogKeys.slots(doctorId, date ?? ''),
     queryFn: () => catalogApi.slots(doctorId, date!),
-    enabled: date !== null,
+    enabled: date !== null && ready,
   });
 
   const changeMonth = (delta: number) => {
     setMonth(addMonths(month, delta));
     setPicked(null);
+    setSelectedSlotId(null);
   };
+  // A slot that stops being AVAILABLE (taken by someone else) drops out of the selection.
+  const selected =
+    slots.data?.slots.find((s) => s.id === selectedSlotId && s.status === 'AVAILABLE') ?? null;
 
   return (
     <section aria-labelledby="slots-heading" className="space-y-4">
@@ -108,7 +131,10 @@ export function DoctorSlots({ doctorId }: { doctorId: string }) {
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                onClick={() => setPicked(d.date)}
+                onClick={() => {
+                  setPicked(d.date);
+                  setSelectedSlotId(null);
+                }}
                 className={`shrink-0 rounded-lg border px-3 py-2 text-left text-sm transition ${
                   selected
                     ? 'border-brand-600 bg-brand-50 text-brand-700'
@@ -128,6 +154,15 @@ export function DoctorSlots({ doctorId }: { doctorId: string }) {
       {date ? (
         <div className="space-y-3">
           <p className="text-sm font-medium capitalize text-slate-700">{formatClinicDate(date)}</p>
+          <p
+            role="status"
+            aria-live="polite"
+            className={
+              announcement ? 'rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800' : 'sr-only'
+            }
+          >
+            {announcement}
+          </p>
           {slots.isPending ? (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {Array.from({ length: 10 }, (_, i) => (
@@ -139,48 +174,114 @@ export function DoctorSlots({ doctorId }: { doctorId: string }) {
               {describeError(slots.error)}
             </p>
           ) : (
-            <SlotGrid slots={slots.data.slots} />
+            <SlotGrid
+              slots={slots.data.slots}
+              selectedId={selected?.id ?? null}
+              onSelect={setSelectedSlotId}
+            />
           )}
+          {selected ? (
+            <HoldPanel
+              doctorId={doctorId}
+              date={date}
+              slot={selected}
+              fee={fee}
+              onHolding={(slotId) => {
+                ownHold.current = slotId;
+              }}
+              onCancel={() => setSelectedSlotId(null)}
+            />
+          ) : null}
         </div>
       ) : null}
     </section>
   );
 }
 
-function SlotGrid({ slots }: { slots: SlotView[] }) {
+function SlotGrid({
+  slots,
+  selectedId,
+  onSelect,
+}: {
+  slots: SlotView[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
   const groups = [
     { label: 'Buổi sáng', items: slots.filter((s) => clinicHour(s.startAt) < 12) },
     { label: 'Buổi chiều', items: slots.filter((s) => clinicHour(s.startAt) >= 12) },
   ].filter((g) => g.items.length > 0);
   if (groups.length === 0)
     return <p className="text-sm text-slate-600">Ngày này không có khung giờ.</p>;
+  const mine = slots.some((s) => s.heldByMe);
   return (
-    <div className="space-y-4" aria-live="polite">
+    <div className="space-y-4">
       {groups.map((g) => (
         <div key={g.label} className="space-y-2">
           <h3 className="text-sm font-medium text-slate-600">{g.label}</h3>
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {g.items.map((s) => (
-              <li
-                key={s.id}
-                aria-label={`${formatTime(s.startAt)}, ${STATUS_LABEL[s.status]}`}
-                className={`rounded-lg border px-2 py-2 text-center text-sm ${
-                  s.status === 'AVAILABLE'
-                    ? 'border-brand-300 bg-white font-medium text-brand-700'
-                    : s.status === 'BOOKED'
-                      ? 'border-slate-200 bg-slate-50 text-slate-400 line-through'
-                      : 'border-slate-200 bg-slate-100 text-slate-400'
-                }`}
-              >
-                {formatTime(s.startAt)}
+              <li key={s.id}>
+                <SlotButton slot={s} selected={s.id === selectedId} onSelect={onSelect} />
               </li>
             ))}
           </ul>
         </div>
       ))}
-      <p className="text-xs text-slate-500">
-        Chức năng giữ chỗ và đặt lịch sẽ có ở bước tiếp theo.
-      </p>
+      {mine ? (
+        <p className="text-sm text-slate-600">
+          Bạn đang giữ một khung giờ (viền xanh).{' '}
+          <Link href="/me/appointments" className="font-medium text-brand-600 hover:underline">
+            Tiếp tục thanh toán
+          </Link>
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+function SlotButton({
+  slot,
+  selected,
+  onSelect,
+}: {
+  slot: SlotView;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const time = formatTime(slot.startAt);
+  const base = 'block w-full rounded-lg border px-2 py-2 text-center text-sm transition';
+  if (slot.status === 'AVAILABLE') {
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        aria-label={`${time}, ${STATUS_LABEL.AVAILABLE}`}
+        onClick={() => onSelect(slot.id)}
+        className={`${base} font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
+          selected
+            ? 'border-brand-600 bg-brand-600 text-white'
+            : 'border-brand-300 bg-white text-brand-700 hover:bg-brand-50'
+        }`}
+      >
+        {time}
+      </button>
+    );
+  }
+  const label = slot.heldByMe ? 'bạn đang giữ' : STATUS_LABEL[slot.status];
+  return (
+    <span
+      aria-label={`${time}, ${label}`}
+      className={`${base} ${
+        slot.heldByMe
+          ? 'border-2 border-brand-600 bg-brand-50 font-medium text-brand-700'
+          : slot.status === 'BOOKED'
+            ? 'border-slate-200 bg-slate-50 text-slate-400 line-through'
+            : 'border-slate-200 bg-slate-100 text-slate-400'
+      }`}
+    >
+      {slot.status === 'HELD' && !slot.heldByMe ? <span aria-hidden>⏱ </span> : null}
+      {time}
+    </span>
   );
 }

@@ -15,10 +15,21 @@ export const BookingJob = {
   GENERATE_SLOTS: 'generate-slots',
   /** After a doctor's weekly schedule, exceptions or slot length changed. */
   REGENERATE_DOCTOR_SLOTS: 'regenerate-doctor-slots',
+  /** Delayed HOLD_TTL + GRACE after a hold: PENDING_PAYMENT -> EXPIRED if still unpaid. */
+  EXPIRE_HOLD: 'expire-hold',
 } as const;
 
 export interface RegenerateDoctorSlotsJobData {
   doctorId: string;
+}
+
+export interface ExpireHoldJobData {
+  appointmentId: string;
+}
+
+/** `expire-{appointmentId}` (SYSTEM_DESIGN 9.1, 2-part ids are joined with "-"). */
+export function expireHoldJobId(appointmentId: string): string {
+  return jobId('expire', appointmentId);
 }
 
 /** SYSTEM_DESIGN 9.2 defaults. */
