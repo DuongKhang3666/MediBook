@@ -95,6 +95,14 @@ function isSessionEndpoint(path: string): boolean {
 
 /** Calls `/api/v1{path}` and returns the `data` field of the response envelope. */
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiFetchEnvelope<{ data: T }>(path, options)).data;
+}
+
+/** Like apiFetch, but returns the whole envelope (`{ data, meta }` for paginated lists). */
+export async function apiFetchEnvelope<E extends { data: unknown }>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<E> {
   let res = await send(path, options);
   if (res.status === 401 && accessToken !== null && !isSessionEndpoint(path)) {
     const session = await refreshSession();
@@ -104,7 +112,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
       res = await send(path, options);
     }
   }
-  return parse<T>(res);
+  return parse<E>(res);
 }
 
 async function send(path: string, { method = 'GET', body, signal }: RequestOptions) {
@@ -125,8 +133,8 @@ async function send(path: string, { method = 'GET', body, signal }: RequestOptio
   }
 }
 
-async function parse<T>(res: Response): Promise<T> {
-  if (res.status === 204) return undefined as T;
+async function parse<E>(res: Response): Promise<E> {
+  if (res.status === 204) return { data: undefined } as E;
   const text = await res.text();
   const json: unknown = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
@@ -138,5 +146,5 @@ async function parse<T>(res: Response): Promise<T> {
       error?.details,
     );
   }
-  return (json as { data: T }).data;
+  return json as E;
 }

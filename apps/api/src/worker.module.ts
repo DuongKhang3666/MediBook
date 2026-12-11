@@ -4,9 +4,17 @@ import { PrismaModule } from './infra/prisma/prisma.module';
 import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module';
+import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
 
-/** BullMQ processors. Booking processors are added from Phase 2 onwards. */
+/** BullMQ processors. */
 @Module({
-  imports: [AppConfigModule, PrismaModule, RedisModule, QueueModule, NotificationsWorkerModule],
+  imports: [
+    AppConfigModule,
+    PrismaModule,
+    RedisModule,
+    QueueModule,
+    NotificationsWorkerModule,
+    SlotsWorkerModule,
+  ],
 })
 export class WorkerModule {}

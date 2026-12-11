@@ -640,9 +640,9 @@ ALTER TABLE "Review" ADD CONSTRAINT "review_rating_range" CHECK (rating BETWEEN 
 
 ### 6.1 Sinh slot
 
-- Job `generate-slots` chạy hằng ngày lúc 00:10 (giờ VN). Với mỗi bác sĩ đang nhận lịch, job lấy các ngày từ hôm nay đến hôm nay + 30, tính slot từ `WeeklySchedule`, trừ đi `ScheduleException`, chia theo `slotDurationMin`, rồi `createMany({ skipDuplicates: true })`. Unique `(doctorId, startAt)` làm job idempotent.
+- Job `generate-slots` chạy hằng ngày lúc 00:10 (giờ VN), **reconcile đầy đủ** từng bác sĩ (như `regenerate-doctor-slots`). Nhờ vậy, nếu việc enqueue sau khi bác sĩ đổi lịch bị lỗi, sai lệch chỉ kéo dài tối đa một ngày. Với mỗi bác sĩ đang nhận lịch, job lấy các ngày từ hôm nay đến hôm nay + 30, tính slot từ `WeeklySchedule`, trừ đi `ScheduleException`, chia theo `slotDurationMin`, rồi `createMany({ skipDuplicates: true })`. Unique `(doctorId, startAt)` làm job idempotent.
 - Khi bác sĩ **sửa lịch mẫu**, job `regenerate-doctor-slots` xoá các slot tương lai đang `AVAILABLE`, chưa có appointment và không bị hold trong Redis, rồi sinh lại. Slot đã `BOOKED` thì giữ nguyên và cảnh báo cho Admin.
-- Khi bác sĩ **thêm ngày nghỉ**, các slot trong khoảng đó chuyển sang `BLOCKED` và hệ thống emit `slot:blocked`. Lịch `CONFIRMED` bị ảnh hưởng thì bị huỷ, hoàn 100% và thông báo cho bệnh nhân.
+- Khi bác sĩ **thêm ngày nghỉ**, slot trống trong khoảng đó bị **xoá**; slot đang giữ hoặc đã có lịch thì chuyển sang `BLOCKED`. Vì slot trống bị xoá chứ không chặn, realtime emit sự kiện "slots đổi" theo ngày để client tải lại lưới slot của ngày đó, chứ không emit `slot:blocked` cho từng slot. Lịch `CONFIRMED` bị ảnh hưởng thì bị huỷ, hoàn 100% và thông báo cho bệnh nhân.
 - Mọi phép tính ngày giờ dùng `date-fns-tz` với `CLINIC_TIMEZONE`, sau đó lưu UTC.
 
 ### 6.2 Trạng thái slot mà client nhìn thấy
@@ -658,6 +658,10 @@ API `GET /doctors/:id/slots?date=2026-12-15` ghép hai nguồn:
 | startAt < now + 30 phút | (bất kỳ) | `UNAVAILABLE` |
 
 Mỗi ngày chỉ có khoảng 10–30 slot, nên một lệnh `MGET` cho toàn bộ hold key của ngày đó là đủ.
+
+**Giá trị của hold key** (code: `modules/slots/slot-hold.ts`): `hold:{appointmentId}:{userId}`, trong đó `userId` là `User.id` của bệnh nhân. Nhờ vậy API tính được `heldByMe` mà không cần truy vấn DB. Khi tạo lại slot, job lấy tạm khoá `regen:{token}` bằng `SET NX` trên chính key đó trước khi xoá một slot trống, nên hold của bệnh nhân và việc xoá slot không thể cùng thành công. Xoá hold luôn dùng compare-and-delete (Lua), không dùng `DEL` trực tiếp. Lưới slot dùng `@OptionalAuth()` (xem 10.4), nên lưới slot trả `heldByMe` đúng cho người đang đăng nhập.
+
+**Tạo lại slot** (`regenerate-doctor-slots`): giữ advisory lock theo bác sĩ, rồi `SELECT … FOR UPDATE` các slot tương lai. Slot trống không còn khớp lịch thì bị xoá. Slot đã có appointment hoặc đang bị giữ thì không xoá mà chuyển sang `BLOCKED`, và slot mới không được chồng lên chúng. Lịch `CONFIRMED` bị ngày nghỉ đè lên hiện chỉ được ghi cảnh báo vào log; Phase 3/4 sẽ huỷ, hoàn tiền và báo bệnh nhân.
 
 ### 6.3 Ba lớp chống double-booking
 
@@ -1017,7 +1021,7 @@ Cách này không cần redirect OAuth phía server nên tránh được vấn �
 
 ### 10.4 Phân quyền
 
-- `JwtAuthGuard` (global, có `@Public()` để mở) → `RolesGuard` với `@Roles(Role.DOCTOR)`.
+- `JwtAuthGuard` (global, có `@Public()` để mở) → `RolesGuard` với `@Roles(Role.DOCTOR)`. Route `@Public()` có gắn thêm `@OptionalAuth()` (hiện chỉ `GET /doctors/:id/slots`) sẽ được gắn `req.user` nếu request có access token hợp lệ. Token sai hoặc hết hạn, hay DB lỗi ở bước này, đều bị bỏ qua: request vẫn được phục vụ như khách ẩn danh.
 - **Kiểm tra quyền sở hữu ở tầng service.** Guard chỉ kiểm tra vai trò, còn service kiểm tra từng bản ghi:
 
 | Tài nguyên | Patient | Doctor | Admin |
@@ -1121,7 +1125,7 @@ Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**,
 | GET/PUT | `/doctor/schedule/weekly` | Lịch mẫu theo tuần (thay cả bộ) |
 | GET/POST/DELETE | `/doctor/schedule/exceptions` | Ngày nghỉ |
 | GET | `/doctor/patients/:patientId/records` | Chỉ khi có lịch với bệnh nhân đó |
-| PATCH | `/doctor/profile` | Bio, phí khám, thời lượng slot |
+| GET/PATCH | `/doctor/profile` | Bio, phí khám, thời lượng slot, nhận/ngừng nhận lịch. Đổi thời lượng hoặc trạng thái nhận lịch sẽ sinh lại slot |
 
 **Admin**
 

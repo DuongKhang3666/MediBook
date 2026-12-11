@@ -5,11 +5,13 @@ import { ErrorCode, type Role } from '@medibook/shared';
 import { type Request } from 'express';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { type AccessTokenClaims, type AuthPrincipal } from '../auth/auth-principal';
+import { OPTIONAL_AUTH_KEY } from '../decorators/optional-auth.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AppException } from '../exceptions/app.exception';
 
 /**
  * Global guard: every route needs a valid Bearer access token unless marked @Public().
+ * Public routes marked @OptionalAuth() also get `req.user` when a valid token is sent.
  * The user row is re-read so deactivation, role changes and tokenVersion bumps
  * ("log out everywhere") take effect before the token expires.
  */
@@ -27,28 +29,47 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) return true;
-
     const req = context.switchToHttp().getRequest<Request & { user?: AuthPrincipal }>();
     const token = extractBearer(req.headers.authorization);
-    if (!token) throw unauthorized();
 
+    if (isPublic) {
+      const optional = this.reflector.getAllAndOverride<boolean | undefined>(OPTIONAL_AUTH_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (optional && token) {
+        try {
+          const principal = await this.resolve(token);
+          if (principal) req.user = principal;
+        } catch {
+          // DB trouble: serve the public route anonymously rather than failing it.
+        }
+      }
+      return true;
+    }
+
+    if (!token) throw unauthorized();
+    const principal = await this.resolve(token);
+    if (!principal) throw unauthorized();
+    req.user = principal;
+    return true;
+  }
+
+  private async resolve(token: string): Promise<AuthPrincipal | null> {
     let claims: AccessTokenClaims;
     try {
       claims = await this.jwt.verifyAsync<AccessTokenClaims>(token, { algorithms: ['HS256'] });
     } catch {
-      throw unauthorized();
+      return null;
     }
-    if (typeof claims.sub !== 'string' || typeof claims.tv !== 'number') throw unauthorized();
+    if (typeof claims.sub !== 'string' || typeof claims.tv !== 'number') return null;
 
     const user = await this.prisma.user.findUnique({
       where: { id: claims.sub },
       select: { id: true, role: true, isActive: true, tokenVersion: true },
     });
-    if (!user || !user.isActive || user.tokenVersion !== claims.tv) throw unauthorized();
-
-    req.user = { id: user.id, role: user.role as Role };
-    return true;
+    if (!user || !user.isActive || user.tokenVersion !== claims.tv) return null;
+    return { id: user.id, role: user.role as Role };
   }
 }
 

@@ -107,4 +107,16 @@ pnpm --filter web test:e2e
   - Sau review: `/auth/verify-email` bắt buộc đăng nhập và token phải thuộc chính user đó (chống chiếm tài khoản trước). Trang web có nút xác nhận, không tự submit; token được giữ trong `sessionStorage` qua bước đăng nhập. `RefreshToken.tokenVersion` (migration `refresh_token_version`) để `rotate` từ chối token cấp trước khi đổi/đặt lại mật khẩu. reset/accept-invite kiểm tra `isActive` và revoke mọi phiên. Đổi mật khẩu thì huỷ link reset đang chờ. Email xác thực không chào bằng tên.
   - `TRUST_PROXY` bắt buộc khi `NODE_ENV=production` và không được là `true` (API từ chối khởi động).
   - `@react-email/components` 1.0.x được npm đánh dấu "no longer supported"; cân nhắc chuyển sang gói thay thế khi nâng cấp.
-- [ ] Phase 2: Danh mục & lịch làm việc
+- [x] Phase 2: Danh mục & lịch làm việc (2026-12-11)
+  - API công khai: `GET /specialties` (cache 1h), `GET /doctors?specialty=&q=&availableOn=&page=` (cache 60s theo hash bộ lọc, xoá khi bác sĩ sửa hồ sơ), `/doctors/:id`, `/doctors/:id/reviews` (tên bệnh nhân bị che), `/doctors/:id/slots`, `/doctors/:id/availability`. Bác sĩ: `GET/PUT /doctor/schedule/weekly`, `GET/POST/DELETE /doctor/schedule/exceptions`, `GET/PATCH /doctor/profile`.
+  - `modules/slots` (booking-realtime): tính slot thuần theo `CLINIC_TIMEZONE` (date-fns-tz), queue `booking` với `generate-slots` (scheduler 00:10 giờ VN + 1 lần khi worker khởi động) và `regenerate-doctor-slots`. Reconcile chống race: advisory lock theo bác sĩ + `FOR UPDATE` + khoá `regen:{token}` bằng `SET NX` trên hold key trước khi xoá slot trống. Slot đang giữ hoặc có appointment thì `BLOCKED`, không xoá.
+  - **Hold key** `slot:hold:{slotId}` = `hold:{appointmentId}:{userId}` (`slot-hold.ts`), nhả bằng compare-and-delete. Phase 3 phải dùng đúng định dạng này.
+  - Quyết định sau review:
+    - Job hằng ngày reconcile **đầy đủ** mọi bác sĩ, nên enqueue lỗi sau commit chỉ ghi log, không trả 500.
+    - Thêm `@OptionalAuth()` (chỉ ở lưới slot) để tính `heldByMe`; token hỏng hoặc DB lỗi thì phục vụ như khách.
+    - `clinicDateSchema` từ chối ngày không tồn tại.
+    - Thêm ngày nghỉ thì **xoá** slot trống (không chặn). Phase 3 emit "slots đổi" theo ngày.
+  - **Điều kiện cho Phase 3:** transaction hold phải kiểm tra lại `Slot.status = AVAILABLE` sau khi insert appointment (regen có thể vừa chặn slot); nếu không còn AVAILABLE thì rollback và nhả hold. Lịch `CONFIRMED` bị ngày nghỉ đè lên mới chỉ log cảnh báo (TODO Phase 3/4: huỷ + hoàn 100% + báo bệnh nhân).
+  - Web: `/doctors` (bộ lọc trên URL), `/doctors/[id]` (Server Component + ISR 300s, lưới slot client chỉ xem), `/doctor/schedule` (lịch tuần, ngày nghỉ, phí/thời lượng). `apiFetchEnvelope` cho danh sách phân trang.
+  - Nợ kỹ thuật nhỏ: hai bộ helper ngày giờ (`common/time/clinic-time.ts` dùng Intl, `slots/slot-computation.ts` dùng date-fns-tz) nên gộp lại khi tiện.
+- [ ] Phase 3: Giữ chỗ & realtime

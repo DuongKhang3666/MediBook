@@ -4,7 +4,10 @@ import { AppConfigService } from '../../config/app-config.service';
 import { DEFAULT_JOB_OPTIONS, QueueName } from './queue.constants';
 import { redisOptionsFromUrl } from './redis-connection';
 
-const queues = [BullModule.registerQueue({ name: QueueName.NOTIFICATION })];
+const queues = [
+  BullModule.registerQueue({ name: QueueName.NOTIFICATION }),
+  BullModule.registerQueue({ name: QueueName.BOOKING }),
+];
 
 /** BullMQ root connection + queue registrations, shared by the API and the worker. */
 @Global()

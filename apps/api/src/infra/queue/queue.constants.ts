@@ -3,11 +3,23 @@ import { type DefaultJobOptions } from 'bullmq';
 /** Queue names (SYSTEM_DESIGN 9.1). */
 export const QueueName = {
   NOTIFICATION: 'notification',
+  BOOKING: 'booking',
 } as const;
 
 export const NotificationJob = {
   SEND_EMAIL: 'send-email',
 } as const;
+
+export const BookingJob = {
+  /** Repeatable daily at 00:10 clinic time: extend every doctor's slots to today + OPEN_DAYS. */
+  GENERATE_SLOTS: 'generate-slots',
+  /** After a doctor's weekly schedule, exceptions or slot length changed. */
+  REGENERATE_DOCTOR_SLOTS: 'regenerate-doctor-slots',
+} as const;
+
+export interface RegenerateDoctorSlotsJobData {
+  doctorId: string;
+}
 
 /** SYSTEM_DESIGN 9.2 defaults. */
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {

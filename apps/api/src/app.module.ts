@@ -7,11 +7,18 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AppConfigModule } from './config/config.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
+import { CacheModule } from './infra/cache/cache.service';
+import { BookingJobsModule } from './infra/queue/booking-jobs.producer';
 import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { DoctorsModule } from './modules/doctors/doctors.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
+import { SpecialtiesModule } from './modules/specialties/specialties.module';
 import { HealthModule } from './modules/health/health.module';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module';
+import { SlotsModule } from './modules/slots/slots.module';
+import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -20,14 +27,21 @@ import { UsersModule } from './modules/users/users.module';
     PrismaModule,
     RedisModule,
     QueueModule,
+    BookingJobsModule,
+    CacheModule,
     HealthModule,
     AuthModule,
     UsersModule,
+    SpecialtiesModule,
+    DoctorsModule,
+    SchedulesModule,
     // Single-instance demo deployments run the processors inside the API (SYSTEM_DESIGN 9.2).
     ConditionalModule.registerWhen(
       NotificationsWorkerModule,
       (env) => env.RUN_WORKER_IN_API === 'true',
     ),
+    SlotsModule,
+    ConditionalModule.registerWhen(SlotsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
