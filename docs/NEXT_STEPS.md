@@ -269,13 +269,13 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P1-7 | Thông báo admin cho sự cố thanh toán | P1 | [x] |
 | P1-8 | docker compose `full` chạy trọn bộ (S3_PUBLIC_ENDPOINT) | P1 | [ ] |
 | P1-9 | README kịch bản demo local + GIF | P1 | [ ] |
-| P2-1 | Chặn đổi lịch mẫu khi có lịch CONFIRMED | P2 | [ ] |
-| P2-2 | repair-events retry job failed | P2 | [ ] |
-| P2-3 | Rate limit Socket.IO | P2 | [ ] |
+| P2-1 | Chặn đổi lịch mẫu khi có lịch CONFIRMED | P2 | [x] |
+| P2-2 | repair-events retry job failed | P2 | [x] |
+| P2-3 | Rate limit Socket.IO | P2 | [x] |
 | P2-4 | Gộp helper ngày giờ | P2 | [ ] |
 | P2-5 | not-found / error / loading | P2 | [x] |
 | P2-6 | Trang chi tiết lịch hẹn | P2 | [x] |
-| P2-7 | DB riêng cho e2e | P2 | [ ] |
+| P2-7 | DB riêng cho e2e | P2 | [x] |
 | P3-2 | k6 | P3 | [ ] |
 | P3-3 | Trường mới cho Payment | P3 | [ ] |
 | P3-4 | Bỏ SENTRY_DSN | P3 | [ ] |

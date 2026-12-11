@@ -6,6 +6,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { REDIS } from '../../infra/redis/redis.module';
 import { RealtimeEmitter } from '../realtime/realtime-emitter';
+import { lockDoctorSlots } from '../booking/booking-locks';
 import { Clock } from './clock';
 import { clinicDateOf, computeSlots, type TimeRange } from './slot-computation';
 import { regenLockValue, releaseHoldIfOwner, slotHoldKey } from './slot-hold';
@@ -365,9 +366,7 @@ export class SlotGenerationService {
 }
 
 /** Serializes all slot generation for one doctor until the transaction ends. */
-async function lockDoctor(tx: Tx, doctorId: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`slots:${doctorId}`}, 0))`;
-}
+const lockDoctor = lockDoctorSlots;
 
 /** Slots that have not ended yet (already-started ones are needed for overlap checks). */
 async function loadExisting(tx: Tx, doctorId: string, now: Date): Promise<ExistingSlot[]> {

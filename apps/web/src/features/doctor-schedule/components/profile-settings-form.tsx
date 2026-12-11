@@ -12,6 +12,7 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { describeError } from '@/features/auth/components/form-error';
+import { ScheduleConflictList, scheduleConflictsOf } from './schedule-conflict-list';
 import { doctorScheduleApi, doctorScheduleKeys } from '../api/doctor-schedule-api';
 
 export function ProfileSettingsForm() {
@@ -46,6 +47,7 @@ function Form({ profile }: { profile: DoctorDetail }) {
     onError: (err) => form.setError('root', { message: describeError(err) }),
   });
   const { errors } = form.formState;
+  const conflicts = save.isError ? scheduleConflictsOf(save.error) : null;
 
   return (
     <section
@@ -98,6 +100,7 @@ function Form({ profile }: { profile: DoctorDetail }) {
           <input type="checkbox" className="size-4" {...form.register('isAcceptingBookings')} />
           Đang nhận lịch khám mới
         </label>
+        {conflicts ? <ScheduleConflictList conflicts={conflicts} /> : null}
         <div className="flex items-center gap-3">
           <Button type="submit" loading={save.isPending}>
             Lưu thông tin

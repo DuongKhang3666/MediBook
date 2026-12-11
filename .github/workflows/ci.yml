@@ -77,9 +77,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Build every workspace package the API depends on (shared, emails, ...).
       - run: pnpm turbo run build --filter=api^...
-      - run: pnpm --filter api exec prisma migrate deploy
-      # Auth e2e signs in with the seeded admin / doctor1 / patient1 accounts.
-      - run: pnpm --filter api exec prisma db seed
+      # Migrates and seeds medibook_test (e2e runs on its own DB and Redis DB 1, see
+      # apps/api/test/e2e-env.js). Auth e2e signs in with the seeded accounts.
+      - run: pnpm --filter api test:e2e:prepare
       - run: pnpm --filter api test:e2e
 
   e2e:

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/features/auth/components/form-error';
 import { WEEKDAY_LABELS } from '@/lib/format';
 import { doctorScheduleApi, doctorScheduleKeys } from '../api/doctor-schedule-api';
+import { ScheduleConflictList, scheduleConflictsOf } from './schedule-conflict-list';
 
 /** Monday first, the way Vietnamese calendars show a week. */
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -46,6 +47,7 @@ function Editor({ initial }: { initial: WeeklyShift[] }) {
     },
     onError: (err) => setError(describeError(err)),
   });
+  const conflicts = save.isError ? scheduleConflictsOf(save.error) : null;
 
   const update = (key: number, patch: Partial<WeeklyShift>) => {
     setSaved(false);
@@ -146,6 +148,7 @@ function Editor({ initial }: { initial: WeeklyShift[] }) {
           );
         })}
       </ul>
+      {conflicts ? <ScheduleConflictList conflicts={conflicts} /> : null}
       <div className="flex items-center gap-3">
         <Button onClick={submit} loading={save.isPending}>
           Lưu lịch

@@ -21,9 +21,13 @@ let deferredReconnect: ReturnType<typeof setTimeout> | null = null;
 
 /** `/booking`: public, connects immediately. Subscribe with `booking:subscribe`. */
 export function getBookingSocket(): Socket {
-  bookingSocket ??= io(`${SOCKET_URL}${SocketNamespace.BOOKING}`, {
-    transports: ['websocket'],
-  });
+  if (!bookingSocket) {
+    const socket = io(`${SOCKET_URL}${SocketNamespace.BOOKING}`, {
+      transports: ['websocket'],
+    });
+    socket.on('connect_error', (err) => retryAfterThrottle(socket, err, () => true));
+    bookingSocket = socket;
+  }
   return bookingSocket;
 }
 
@@ -42,6 +46,7 @@ export function getNotificationsSocket(): Socket {
     socket.on('connect_error', (err) => {
       // The server rejects expired/revoked tokens; socket.io does not retry those by itself.
       if (err.message === ErrorCode.UNAUTHORIZED) void reconnectWithFreshToken(socket);
+      retryAfterThrottle(socket, err, () => getAccessToken() !== null);
     });
     notificationsSocket = socket;
   }
@@ -64,6 +69,29 @@ export function disconnectNotifications(): void {
 export function reconnectNotifications(): void {
   disconnectNotifications();
   connectNotifications();
+}
+
+/** Upper bound for the server's Retry-After, so a bad value never parks the socket for long. */
+const MAX_THROTTLE_WAIT_MS = 60_000;
+const throttleTimers = new WeakMap<Socket, ReturnType<typeof setTimeout>>();
+
+/**
+ * The server rejects handshakes over its per-IP connection limit with TOO_MANY_REQUESTS
+ * (`data.retryAfterSeconds`); socket.io does not retry a middleware rejection by itself, so try
+ * again once the window has passed, with jitter so tabs behind one IP do not retry together.
+ */
+function retryAfterThrottle(socket: Socket, err: Error, canConnect: () => boolean): void {
+  if (err.message !== ErrorCode.TOO_MANY_REQUESTS || throttleTimers.has(socket)) return;
+  const data = (err as Error & { data?: { retryAfterSeconds?: unknown } }).data;
+  const seconds = typeof data?.retryAfterSeconds === 'number' ? data.retryAfterSeconds : 10;
+  const wait = Math.min(Math.max(seconds, 1) * 1000, MAX_THROTTLE_WAIT_MS) + Math.random() * 2000;
+  throttleTimers.set(
+    socket,
+    setTimeout(() => {
+      throttleTimers.delete(socket);
+      if (canConnect() && !socket.connected) socket.connect();
+    }, wait),
+  );
 }
 
 async function reconnectWithFreshToken(socket: Socket): Promise<void> {

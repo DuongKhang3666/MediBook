@@ -12,6 +12,7 @@ import { Role } from '@medibook/shared';
 import { type Queue } from 'bullmq';
 import { fromZonedTime } from 'date-fns-tz';
 import type Redis from 'ioredis';
+import { randomBytes } from 'node:crypto';
 import { type AddressInfo } from 'node:net';
 import { io, type Socket as ClientSocket } from 'socket.io-client';
 import request from 'supertest';
@@ -19,11 +20,16 @@ import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { PrismaService } from '../src/infra/prisma/prisma.service';
 import { expireHoldJobId, noShowJobId, QueueName } from '../src/infra/queue/queue.constants';
+import { RATE_LIMIT_PREFIX } from '../src/common/rate-limit/rate-limiter.service';
 import { REDIS } from '../src/infra/redis/redis.module';
 import { TokenService } from '../src/modules/auth/token.service';
 import { AppointmentLifecycleService } from '../src/modules/booking/appointment-lifecycle.service';
 import { patientHoldKey } from '../src/modules/booking/booking-ids';
 import { addDays, clinicDateOf } from '../src/modules/slots/slot-computation';
+import {
+  SOCKET_RATE_LIMITS,
+  type SocketRateLimits,
+} from '../src/modules/realtime/socket-rate-limit';
 import { patientHoldValue, slotHoldKey } from '../src/modules/slots/slot-hold';
 import { deleteTestUsers, SEED_ACCOUNTS, TEST_EMAIL_DOMAIN, uniqueEmail } from './utils/auth-app';
 
@@ -137,12 +143,17 @@ describe('Booking (e2e)', () => {
     };
   }
 
-  function connect(nsp: string, auth?: Record<string, unknown>): ClientSocket {
+  function connect(
+    nsp: string,
+    auth?: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
+  ): ClientSocket {
     const socket = io(`${baseUrl}${nsp}`, {
       transports: ['websocket'],
       forceNew: true,
       reconnection: false,
       auth,
+      extraHeaders,
     });
     sockets.push(socket);
     return socket;
@@ -806,6 +817,47 @@ describe('Booking (e2e)', () => {
         const socket = connect('/notifications', auth);
         const err = await nextEvent<Error>(socket, 'connect_error');
         expect(err.message).toBe('UNAUTHORIZED');
+      }
+    });
+
+    it('limits new connections per client IP and namespace (X-Forwarded-For per TRUST_PROXY)', async () => {
+      // The test client connects from 127.0.0.1, a trusted proxy under TRUST_PROXY=loopback, so
+      // X-Forwarded-For picks the client IP exactly as for req.ip. A fresh documentation-range
+      // address keeps this budget apart from every other socket of the suite.
+      const express = app.getHttpAdapter().getInstance() as { get(setting: string): unknown };
+      const trust = express.get('trust proxy fn') as (addr: string, hop: number) => boolean;
+      expect(trust('127.0.0.1', 0)).toBe(true);
+      const docIp = () =>
+        `2001:db8::${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}`;
+      const ip = docIp();
+      const otherIp = docIp();
+      const headers = { 'x-forwarded-for': ip };
+      const { connectionsPerIpPerMinute: limit } = app.get<SocketRateLimits>(SOCKET_RATE_LIMITS);
+      try {
+        for (let i = 0; i < limit; i++) {
+          const socket = connect('/booking', undefined, headers);
+          await nextEvent(socket, 'connect');
+          socket.disconnect();
+        }
+        const rejected = connect('/booking', undefined, headers);
+        const err = await nextEvent<Error & { data?: unknown }>(rejected, 'connect_error');
+        expect(err.message).toBe('TOO_MANY_REQUESTS');
+        expect(err.data).toEqual({
+          code: 'TOO_MANY_REQUESTS',
+          retryAfterSeconds: expect.any(Number),
+        });
+        // Other addresses and the other namespace keep their own budgets.
+        await nextEvent(connect('/booking', undefined, { 'x-forwarded-for': otherIp }), 'connect');
+        const notifications = connect('/notifications', undefined, headers);
+        expect((await nextEvent<Error>(notifications, 'connect_error')).message).toBe(
+          'UNAUTHORIZED',
+        );
+      } finally {
+        await redis.del(
+          `${RATE_LIMIT_PREFIX}ws-conn:booking:ip:${ip}`,
+          `${RATE_LIMIT_PREFIX}ws-conn:booking:ip:${otherIp}`,
+          `${RATE_LIMIT_PREFIX}ws-conn:notifications:ip:${ip}`,
+        );
       }
     });
 

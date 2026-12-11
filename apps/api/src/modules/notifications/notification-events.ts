@@ -26,6 +26,12 @@ export type DomainEventJobData =
   | { event: typeof DomainEvent.REFUND_REQUESTED; paymentId: string }
   | { event: typeof DomainEvent.PAYMENT_REFUNDED; paymentId: string };
 
+/** jobId of a domain event: one job per event and entity (`event:{event}:{id}`). */
+export function domainEventJobId(data: DomainEventJobData): string {
+  const entityId = 'appointmentId' in data ? data.appointmentId : data.paymentId;
+  return jobId('event', data.event, entityId);
+}
+
 export type ReminderKind = '24h' | '2h';
 export const REMINDER_OFFSET_MS: Record<ReminderKind, number> = {
   '24h': 24 * 3600_000,
@@ -52,7 +58,7 @@ export class NotificationEventsProducer {
     const entityId = 'appointmentId' in data ? data.appointmentId : data.paymentId;
     try {
       await this.queue.add(NotificationJob.DOMAIN_EVENT, data, {
-        jobId: jobId('event', data.event, entityId),
+        jobId: domainEventJobId(data),
       });
     } catch (err) {
       this.logger.error(

@@ -28,7 +28,10 @@ import {
 } from '../src/modules/appointments/appointment-cancellation.service';
 import { generateAppointmentCode } from '../src/modules/booking/booking-ids';
 import { addDays, clinicDateOf, dayOfWeek } from '../src/modules/slots/slot-computation';
-import { EventRepairService } from '../src/modules/notifications/event-repair.service';
+import {
+  EventRepairService,
+  repairCounterKey,
+} from '../src/modules/notifications/event-repair.service';
 import { NotificationEventsProducer } from '../src/modules/notifications/notification-events';
 import { SlotGenerationService } from '../src/modules/slots/slot-generation.service';
 import { TEST_EMAIL_DOMAIN, uniqueEmail } from './utils/auth-app';
@@ -664,12 +667,95 @@ describe('Appointment actions (e2e)', () => {
       );
     });
   });
+  describe('schedule changes over CONFIRMED appointments (P2-1)', () => {
+    const dow = () => dayOfWeek(D);
+
+    it('removing the morning shift or changing the slot length is a 409 with the visits', async () => {
+      const doc = await createDoctor('schedconf');
+      const visit = await confirmed({ startAt: local('09:00'), doctor: doc });
+
+      const weekly = await http()
+        .put('/api/v1/doctor/schedule/weekly')
+        .set(auth(doc))
+        .send({ shifts: [{ dayOfWeek: dow(), startTime: '13:00', endTime: '17:00' }] });
+      expect(weekly.status).toBe(409);
+      expect(weekly.body.error.code).toBe('SCHEDULE_CONFLICTS_APPOINTMENTS');
+      expect(weekly.body.error.details.conflicts).toEqual([
+        {
+          appointmentId: visit.id,
+          code: visit.code,
+          startAt: local('09:00').toISOString(),
+          endAt: local('09:30').toISOString(),
+        },
+      ]);
+      // Nothing was saved.
+      expect(
+        await prisma.weeklySchedule.findMany({
+          where: { doctorId: doc.doctorId },
+          select: { startTime: true },
+        }),
+      ).toEqual([{ startTime: '08:00' }]);
+
+      const duration = await http()
+        .patch('/api/v1/doctor/profile')
+        .set(auth(doc))
+        .send({ slotDurationMin: 45 });
+      expect(duration.status).toBe(409);
+      expect(duration.body.error.code).toBe('SCHEDULE_CONFLICTS_APPOINTMENTS');
+
+      const byAdmin = await http()
+        .patch(`/api/v1/admin/doctors/${doc.doctorId}`)
+        .set(auth(admin))
+        .send({ slotDurationMin: 60 });
+      expect(byAdmin.status).toBe(409);
+      expect(
+        (await prisma.doctorProfile.findUniqueOrThrow({ where: { id: doc.doctorId } }))
+          .slotDurationMin,
+      ).toBe(30);
+    });
+
+    it('changes that keep every visit, or after the visit is cancelled, are saved', async () => {
+      const doc = await createDoctor('schedok');
+      const visit = await confirmed({ startAt: local('09:00'), doctor: doc });
+      // A visit in progress never blocks: regeneration does not touch started slots.
+      await confirmed({
+        startAt: new Date(Math.floor((Date.now() - 10 * MIN) / MIN) * MIN),
+        doctor: doc,
+        status: 'CHECKED_IN',
+      });
+
+      // Longer shift, same slots: the 09:00 visit still fits.
+      const longer = await http()
+        .put('/api/v1/doctor/schedule/weekly')
+        .set(auth(doc))
+        .send({ shifts: [{ dayOfWeek: dow(), startTime: '08:00', endTime: '12:30' }] });
+      expect(longer.status).toBe(200);
+      // Fee only: no schedule check.
+      const fee = await http()
+        .patch('/api/v1/doctor/profile')
+        .set(auth(doc))
+        .send({ consultationFee: 350_000 });
+      expect(fee.status).toBe(200);
+
+      await prisma.appointment.update({
+        where: { id: visit.id },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'x' },
+      });
+      const duration = await http()
+        .patch('/api/v1/doctor/profile')
+        .set(auth(doc))
+        .send({ slotDurationMin: 45 });
+      expect(duration.status).toBe(200);
+      expect(duration.body.data.slotDurationMin).toBe(45);
+    });
+  });
   describe('repair of lost appointment events', () => {
     it('re-publishes confirmed and cancelled facts that never produced a notice', async () => {
       const repair = new EventRepairService(
         prisma,
         new NotificationEventsProducer(notificationQueue),
         notificationQueue,
+        app.get<Redis>(REDIS),
       );
       const at = (h: number) => new Date(Math.ceil((Date.now() + h * 60 * MIN) / MIN) * MIN);
       const lost = await confirmed({ startAt: at(11) });
@@ -699,6 +785,7 @@ describe('Appointment actions (e2e)', () => {
         jobId('event', 'appointment-cancelled', a.id),
       ]);
       await Promise.all(ids.map((id) => notificationQueue.remove(id).catch(() => 0)));
+      await app.get<Redis>(REDIS).del(...ids.map(repairCounterKey));
 
       await repair.repair();
 

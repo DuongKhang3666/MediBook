@@ -19,6 +19,10 @@ describe('RateLimiterService', () => {
       ),
     );
     await expect(over.consumeOrSkip('k', 5, 60)).rejects.toBeInstanceOf(AppException);
+    // retryAfterSeconds is the key's TTL (3rd reply), not the EXPIRE result (2nd).
+    await expect(over.consume('k', 5, 60)).rejects.toMatchObject({
+      details: { retryAfterSeconds: 30 },
+    });
     const under = new RateLimiterService(
       redisWith(() =>
         Promise.resolve([

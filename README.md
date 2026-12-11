@@ -143,7 +143,9 @@ Thanh toán VNPay sandbox cần một URL công khai để nhận IPN. Trong mô
 # Lint, typecheck và unit test
 pnpm lint && pnpm typecheck && pnpm test
 
-# Integration test API (cần PostgreSQL và Redis, đã seed)
+# Integration test API: chạy trên DB riêng `medibook_test` và Redis DB 1,
+# không đụng dữ liệu demo. Chạy prepare lần đầu và mỗi khi có migration mới.
+pnpm --filter api test:e2e:prepare
 pnpm --filter api test:e2e
 
 # Browser E2E (Playwright)

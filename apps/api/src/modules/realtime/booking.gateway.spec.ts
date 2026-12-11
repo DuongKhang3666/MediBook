@@ -1,6 +1,7 @@
 import { MAX_BOOKING_ROOMS_PER_SOCKET } from '@medibook/shared';
 import { type Socket } from 'socket.io';
 import { BookingGateway } from './booking.gateway';
+import { DEFAULT_SOCKET_RATE_LIMITS, type SocketConnectionLimiter } from './socket-rate-limit';
 
 function fakeSocket() {
   const rooms = new Set<string>(['sid']);
@@ -19,8 +20,15 @@ function fakeSocket() {
   return { socket: socket as unknown as Socket, rooms };
 }
 
+function gatewayWith(roomEventsPerSocketPerMinute = 1000) {
+  return new BookingGateway({} as SocketConnectionLimiter, {
+    ...DEFAULT_SOCKET_RATE_LIMITS,
+    roomEventsPerSocketPerMinute,
+  });
+}
+
 describe('BookingGateway', () => {
-  const gateway = new BookingGateway();
+  const gateway = gatewayWith();
   const day = (n: number) => `2026-12-${String(10 + n).padStart(2, '0')}`;
 
   it('joins doctor:{doctorId}:{date} and acks', async () => {
@@ -57,5 +65,43 @@ describe('BookingGateway', () => {
       ok: false,
       error: 'TOO_MANY_REQUESTS',
     });
+  });
+
+  it('throttles subscribe/unsubscribe per socket: over the limit acks TOO_MANY_REQUESTS, no join', async () => {
+    const throttled = gatewayWith(3);
+    const { socket, rooms } = fakeSocket();
+    const body = (n: number) => ({ doctorId: 'd1', date: day(n) });
+    await expect(throttled.subscribe(socket, body(1))).resolves.toEqual({ ok: true });
+    await expect(throttled.unsubscribe(socket, body(1))).resolves.toEqual({ ok: true });
+    // Invalid payloads count too.
+    await expect(throttled.subscribe(socket, 'x')).resolves.toEqual({
+      ok: false,
+      error: 'VALIDATION_FAILED',
+    });
+    await expect(throttled.subscribe(socket, body(2))).resolves.toEqual({
+      ok: false,
+      error: 'TOO_MANY_REQUESTS',
+    });
+    await expect(throttled.unsubscribe(socket, body(2))).resolves.toEqual({
+      ok: false,
+      error: 'TOO_MANY_REQUESTS',
+    });
+    expect(rooms.has('doctor:d1:' + day(2))).toBe(false);
+    // The budget is per socket: another socket is unaffected.
+    const other = fakeSocket();
+    await expect(throttled.subscribe(other.socket, body(2))).resolves.toEqual({ ok: true });
+  });
+
+  it('installs the connection limiter as namespace middleware', () => {
+    const middleware = jest.fn();
+    const limiter = { middleware: jest.fn(() => middleware) };
+    const g = new BookingGateway(
+      limiter as unknown as SocketConnectionLimiter,
+      DEFAULT_SOCKET_RATE_LIMITS,
+    );
+    const nsp = { name: '/booking', use: jest.fn() };
+    g.afterInit(nsp as unknown as Parameters<BookingGateway['afterInit']>[0]);
+    expect(limiter.middleware).toHaveBeenCalledWith('/booking');
+    expect(nsp.use).toHaveBeenCalledWith(middleware);
   });
 });

@@ -12,11 +12,16 @@ import {
 } from '@medibook/shared';
 import { Prisma, Role } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
+import { AppConfigService } from '../../config/app-config.service';
 import { BookingJobsProducer } from '../../infra/queue/booking-jobs.producer';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountEmailsService } from '../auth/account-emails.service';
 import { DoctorsService } from '../doctors/doctors.service';
+import {
+  assertNoScheduleConflicts,
+  SCHEDULE_CHANGE_TX_OPTIONS,
+} from '../schedules/schedule-conflicts';
 import { SpecialtiesService } from '../specialties/specialties.service';
 import { AdminUsersService } from './admin-users.service';
 
@@ -78,6 +83,7 @@ export class AdminCatalogService {
     private readonly accountEmails: AccountEmailsService,
     private readonly bookingJobs: BookingJobsProducer,
     private readonly users: AdminUsersService,
+    private readonly config: AppConfigService,
   ) {}
 
   // ---------- specialties ----------
@@ -326,6 +332,15 @@ export class AdminCatalogService {
     if (lockedAfter) profile.isAcceptingBookings = false;
 
     await this.prisma.$transaction(async (tx) => {
+      if (profile.slotDurationMin !== undefined) {
+        // 409 if a paid visit would no longer fit the new slot length (NEXT_STEPS P2-1).
+        await assertNoScheduleConflicts(
+          tx,
+          id,
+          { slotDurationMin: profile.slotDurationMin },
+          { now: new Date(), timeZone: this.config.get('CLINIC_TIMEZONE') },
+        );
+      }
       if (fullName !== undefined || phone !== undefined) {
         await tx.user.update({
           where: { id: before.userId },
@@ -349,7 +364,7 @@ export class AdminCatalogService {
         },
         tx,
       );
-    });
+    }, SCHEDULE_CHANGE_TX_OPTIONS);
     if (isActive !== undefined && isActive !== before.user.isActive) {
       await this.users.setActive(actor, before.userId, isActive);
     }

@@ -15,6 +15,7 @@ import { BookingJobsProducer } from '../../infra/queue/booking-jobs.producer';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { doctorDetailSelect, toDoctorDetail } from '../doctors/doctor.mapper';
 import { DoctorsService } from '../doctors/doctors.service';
+import { assertNoScheduleConflicts, SCHEDULE_CHANGE_TX_OPTIONS } from './schedule-conflicts';
 
 /** Exceptions can be planned a little beyond the booking horizon. */
 const EXCEPTION_MAX_DAYS_AHEAD = 365;
@@ -45,12 +46,14 @@ export class SchedulesService {
 
   async replaceWeekly(userId: string, input: WeeklyScheduleInput): Promise<WeeklyShift[]> {
     const doctorId = await this.doctorIdOf(userId);
-    await this.prisma.$transaction([
-      this.prisma.weeklySchedule.deleteMany({ where: { doctorId } }),
-      this.prisma.weeklySchedule.createMany({
+    await this.prisma.$transaction(async (tx) => {
+      // 409 if a paid visit would fall outside the new template (NEXT_STEPS P2-1).
+      await assertNoScheduleConflicts(tx, doctorId, { shifts: input.shifts }, this.conflictOpts());
+      await tx.weeklySchedule.deleteMany({ where: { doctorId } });
+      await tx.weeklySchedule.createMany({
         data: input.shifts.map((s) => ({ doctorId, ...s })),
-      }),
-    ]);
+      });
+    }, SCHEDULE_CHANGE_TX_OPTIONS);
     await this.afterSlotInputsChanged(doctorId);
     return this.getWeekly(userId);
   }
@@ -116,11 +119,21 @@ export class SchedulesService {
       select: { id: true, slotDurationMin: true, isAcceptingBookings: true },
     });
     if (!before) throw notADoctor();
-    const row = await this.prisma.doctorProfile.update({
-      where: { userId },
-      data: input,
-      select: doctorDetailSelect,
-    });
+    const row = await this.prisma.$transaction(async (tx) => {
+      if (input.slotDurationMin !== undefined) {
+        await assertNoScheduleConflicts(
+          tx,
+          before.id,
+          { slotDurationMin: input.slotDurationMin },
+          this.conflictOpts(),
+        );
+      }
+      return tx.doctorProfile.update({
+        where: { userId },
+        data: input,
+        select: doctorDetailSelect,
+      });
+    }, SCHEDULE_CHANGE_TX_OPTIONS);
     const slotsAffected =
       (input.slotDurationMin !== undefined && input.slotDurationMin !== before.slotDurationMin) ||
       (input.isAcceptingBookings !== undefined &&
@@ -158,6 +171,10 @@ export class SchedulesService {
     });
     if (!doctor) throw notADoctor();
     return doctor.id;
+  }
+
+  private conflictOpts(): { now: Date; timeZone: string } {
+    return { now: new Date(), timeZone: this.config.get('CLINIC_TIMEZONE') };
   }
 
   private today(): string {

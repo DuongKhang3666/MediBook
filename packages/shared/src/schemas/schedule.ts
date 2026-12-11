@@ -83,3 +83,21 @@ export const doctorProfileUpdateSchema = z
   })
   .partial();
 export type DoctorProfileUpdateInput = z.infer<typeof doctorProfileUpdateSchema>;
+
+/**
+ * `details` of 409 SCHEDULE_CONFLICTS_APPOINTMENTS: CONFIRMED visits that have not started and
+ * fit the current weekly schedule and slot length but would not fit the requested ones. They
+ * must be cancelled (refunded 100%) before the change is saved.
+ */
+export const scheduleConflictSchema = z.object({
+  appointmentId: z.string(),
+  code: z.string(),
+  startAt: z.string(),
+  endAt: z.string(),
+});
+export type ScheduleConflict = z.infer<typeof scheduleConflictSchema>;
+
+export const scheduleConflictDetailsSchema = z.object({
+  conflicts: z.array(scheduleConflictSchema),
+});
+export type ScheduleConflictDetails = z.infer<typeof scheduleConflictDetailsSchema>;

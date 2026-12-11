@@ -20,6 +20,15 @@ export async function lockPatient(tx: Tx, patientId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hold:${patientId}`}, 0))`;
 }
 
+/**
+ * Per-doctor advisory lock (transaction-scoped) for everything that derives slots from the
+ * doctor's schedule: slot generation/regeneration, the freed-slot decision of a cancellation and
+ * the schedule-conflict check of a weekly schedule / slot length change.
+ */
+export async function lockDoctorSlots(tx: Tx, doctorId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`slots:${doctorId}`}, 0))`;
+}
+
 /** `SELECT ... FOR UPDATE` on every payment of these appointments (ordered, to avoid deadlocks). */
 export async function lockPaymentsOf(tx: Tx, appointmentIds: readonly string[]): Promise<void> {
   if (appointmentIds.length === 0) return;

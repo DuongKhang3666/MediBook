@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:e2e": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js --config test/jest-e2e.config.js --runInBand",
+    "test:e2e:prepare": "node test/prepare-db.js",
     "seed:demo": "tsx prisma/seed-demo.ts",
     "postinstall": "prisma generate"
   },

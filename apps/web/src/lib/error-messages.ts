@@ -40,6 +40,8 @@ export const errorMessages: Record<ErrorCode, string> = {
     'Không thể thực hiện thao tác này với trạng thái hiện tại của lịch hẹn.',
   CANCELLATION_REFUND_CHANGED:
     'Số tiền được hoàn đã thay đổi do đã gần đến giờ khám. Vui lòng xem lại trước khi huỷ.',
+  SCHEDULE_CONFLICTS_APPOINTMENTS:
+    'Thay đổi này làm một số lịch hẹn đã thanh toán nằm ngoài lịch làm việc. Hãy huỷ các lịch đó trước (bệnh nhân được hoàn 100%).',
   REVIEW_NOT_ALLOWED: 'Chỉ có thể đánh giá sau khi buổi khám đã hoàn tất.',
   REVIEW_ALREADY_EXISTS: 'Bạn đã đánh giá lịch hẹn này rồi.',
   RECORD_FILE_MISSING: 'Chưa tải được tệp lên. Vui lòng thử lại.',

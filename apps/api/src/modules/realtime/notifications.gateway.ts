@@ -7,6 +7,7 @@ import { type AuthPrincipal } from '../../common/auth/auth-principal';
 import { resolveAccessToken } from '../../common/guards/jwt-auth.guard';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { doctorRoom, userRoom } from './rooms';
+import { SocketConnectionLimiter } from './socket-rate-limit';
 
 interface NotificationSocketData {
   user?: AuthPrincipal;
@@ -19,6 +20,8 @@ interface NotificationSocketData {
  * (`auth.token`), with the same rules as JwtAuthGuard (HS256, active user, tokenVersion).
  * After a token refresh the client reconnects with the new token.
  * A rejected handshake surfaces client-side as `connect_error` with message "UNAUTHORIZED".
+ * The per-IP connection limit runs first (message "TOO_MANY_REQUESTS", see socket-rate-limit.ts),
+ * so a handshake flood never reaches the JWT check or the database.
  */
 @WebSocketGateway({ namespace: SocketNamespace.NOTIFICATIONS, transports: ['websocket'] })
 export class NotificationsGateway implements OnGatewayInit<Namespace>, OnGatewayConnection {
@@ -27,9 +30,11 @@ export class NotificationsGateway implements OnGatewayInit<Namespace>, OnGateway
   constructor(
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    private readonly connectionLimiter: SocketConnectionLimiter,
   ) {}
 
   afterInit(nsp: Namespace): void {
+    nsp.use(this.connectionLimiter.middleware(nsp.name));
     nsp.use((socket, next) => {
       this.authenticate(socket).then(
         (ok) => next(ok ? undefined : new Error(ErrorCode.UNAUTHORIZED)),

@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEventLib from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api-client';
 import { renderWithQuery } from '@/test-utils';
 import { WeeklyScheduleEditor } from './weekly-schedule-editor';
 
@@ -42,5 +43,26 @@ describe('WeeklyScheduleEditor', () => {
     await user.click(await screen.findByRole('button', { name: 'Lưu lịch' }));
     expect(await screen.findByText(/không được chồng lên nhau/)).toBeInTheDocument();
     expect(api.saveWeekly).not.toHaveBeenCalled();
+  });
+
+  it('lists the paid visits that block the change (409)', async () => {
+    api.saveWeekly.mockRejectedValue(
+      new ApiError(409, 'SCHEDULE_CONFLICTS_APPOINTMENTS', 'conflict', {
+        conflicts: [
+          {
+            appointmentId: 'a1',
+            code: 'MB1ABC',
+            startAt: '2026-12-14T02:00:00.000Z',
+            endAt: '2026-12-14T02:30:00.000Z',
+          },
+        ],
+      }),
+    );
+    const user = userEventLib.setup();
+    renderWithQuery(<WeeklyScheduleEditor />);
+    await user.click(await screen.findByRole('button', { name: 'Lưu lịch' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/1 lịch hẹn đã thanh toán/);
+    expect(screen.getByText(/MB1ABC/)).toBeInTheDocument();
+    expect(screen.getByText(/09:00/)).toBeInTheDocument();
   });
 });

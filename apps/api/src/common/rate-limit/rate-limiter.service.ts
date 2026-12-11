@@ -14,7 +14,7 @@ export class RateLimiterService {
   /** Counts one hit for `key`; throws 429 once `limit` hits happened within `windowSeconds`. */
   async consume(key: string, limit: number, windowSeconds: number): Promise<void> {
     const redisKey = `${RATE_LIMIT_PREFIX}${key}`;
-    const [[, count], [, ttl]] = (await this.redis
+    const [[, count], , [, ttl]] = (await this.redis
       .multi()
       .incr(redisKey)
       .expire(redisKey, windowSeconds, 'NX')
