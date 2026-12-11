@@ -36,6 +36,17 @@ export const errorMessages: Record<ErrorCode, string> = {
 
   // Records and uploads
   FORBIDDEN_RESOURCE: 'Bạn không có quyền truy cập nội dung này.',
+  APPOINTMENT_INVALID_TRANSITION:
+    'Không thể thực hiện thao tác này với trạng thái hiện tại của lịch hẹn.',
+  CANCELLATION_REFUND_CHANGED:
+    'Số tiền được hoàn đã thay đổi do đã gần đến giờ khám. Vui lòng xem lại trước khi huỷ.',
+  REVIEW_NOT_ALLOWED: 'Chỉ có thể đánh giá sau khi buổi khám đã hoàn tất.',
+  REVIEW_ALREADY_EXISTS: 'Bạn đã đánh giá lịch hẹn này rồi.',
+  RECORD_FILE_MISSING: 'Chưa tải được tệp lên. Vui lòng thử lại.',
+  STORAGE_UNAVAILABLE: 'Kho lưu trữ tệp đang tạm thời không khả dụng. Vui lòng thử lại sau.',
+  SPECIALTY_IN_USE: 'Chuyên khoa đang có bác sĩ nên không thể xoá. Hãy ẩn chuyên khoa thay vì xoá.',
+  PAYMENT_NOT_REFUNDABLE: 'Giao dịch này không thể hoàn tiền.',
+  CANNOT_MODIFY_SELF: 'Bạn không thể tự khoá hoặc thay đổi tài khoản của chính mình.',
   FILE_TOO_LARGE: 'Tệp quá lớn. Vui lòng chọn tệp nhỏ hơn.',
   UNSUPPORTED_FILE_TYPE: 'Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp khác.',
 

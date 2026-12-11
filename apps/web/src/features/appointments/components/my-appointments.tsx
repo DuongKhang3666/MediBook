@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/features/auth/components/form-error';
 import { formatDateTime, formatVnd } from '@/lib/format';
 import { appointmentKeys, appointmentsApi } from '../api/appointments-api';
+import { AppointmentActions } from './appointment-actions';
 import { StatusBadge } from './status-badge';
 
 const TABS = [
@@ -92,7 +93,7 @@ export function MyAppointments() {
 
 function AppointmentRow({ appt }: { appt: Appointment }) {
   return (
-    <li className="rounded-xl border border-slate-200 bg-white p-4">
+    <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <Link
         href={`/me/booking/${appt.id}`}
         className="flex flex-wrap items-center justify-between gap-3"
@@ -110,6 +111,12 @@ function AppointmentRow({ appt }: { appt: Appointment }) {
         </div>
         <StatusBadge status={appt.status} />
       </Link>
+      {appt.doctorNotes ? (
+        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          <span className="font-medium">Ghi chú của bác sĩ:</span> {appt.doctorNotes}
+        </p>
+      ) : null}
+      <AppointmentActions appt={appt} />
     </li>
   );
 }

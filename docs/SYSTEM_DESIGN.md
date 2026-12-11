@@ -116,7 +116,7 @@ Bệnh nhân muốn đặt lịch khám với một bác sĩ cụ thể vào m�
 | Số hold cùng lúc mỗi bệnh nhân | 1 (hold mới sẽ tự huỷ hold cũ) |
 | Huỷ ≥ 24h trước giờ khám | Hoàn 100% |
 | Huỷ < 24h | Không hoàn tiền |
-| Bác sĩ/Admin huỷ | Hoàn 100% + thông báo |
+| Bác sĩ/Admin huỷ | Hoàn 100% + thông báo. Admin huỷ được lịch `CONFIRMED` cả khi đã quá giờ (không huỷ lịch đã check-in) |
 | Không check-in sau giờ kết thúc slot 30 phút | Tự chuyển `NO_SHOW` |
 
 ---
@@ -757,7 +757,8 @@ Còn lại module thanh toán làm: cập nhật trạng thái `Payment` theo k�
 |---|---|
 | Bệnh nhân bấm "Huỷ giữ chỗ" hoặc chọn slot khác | Appointment `PENDING_PAYMENT → CANCELLED` (conditional), compare-and-delete hold, payment PENDING → `EXPIRED`, emit `slot:released` |
 | Job `expire-hold` chạy | Nếu vẫn `PENDING_PAYMENT` thì chuyển `EXPIRED`, payment `EXPIRED`, emit `slot:released`. Nếu đã `CONFIRMED` thì không làm gì |
-| Huỷ lịch đã `CONFIRMED` | Slot `BOOKED → AVAILABLE` (nếu còn ở tương lai), appointment `CANCELLED`, xoá job nhắc lịch theo `jobId`, enqueue refund theo chính sách, emit `slot:released` |
+| Huỷ lịch đã `CONFIRMED` | Một transaction theo thứ tự khoá Payment → Appointment → khoá sinh slot của bác sĩ → Slot: payment `SUCCEEDED → REFUND_PENDING` (`failureReason` `CANCELLED_BY_PATIENT` / `CANCELLED_BY_ADMIN` / `CANCELLED_BY_DOCTOR_DAY_OFF`), appointment `CANCELLED` (conditional), slot được giải phóng. Sau commit: xoá job no-show và nhắc lịch, enqueue `process-refund` (reconcile thêm lại nếu mất), domain event `appointment-cancelled`, emit `slot:released`/`slots:changed`. Slot đã bắt đầu giữ `BOOKED` làm lịch sử; slot tương lai chỉ thành `AVAILABLE` nếu vẫn khớp lịch mẫu hiện tại và không chồng slot khác, nếu không thì `BLOCKED` (regen sẽ mở lại khi phù hợp) |
+| Bác sĩ thêm ngày nghỉ đè lên lịch `CONFIRMED` | `regenerate-doctor-slots` và `generate-slots` gọi `cancelDayOffConflicts`: huỷ lịch tương lai bị đè, hoàn 100%, báo bệnh nhân (lý do chung, không lộ ghi chú của bác sĩ). Idempotent. Lịch bị lệch do đổi lịch mẫu hoặc thời lượng chỉ ghi log để người xử lý |
 
 ### 6.7 State machine của Appointment
 
@@ -768,9 +769,9 @@ stateDiagram-v2
   PENDING_PAYMENT --> EXPIRED: hết thời gian giữ chỗ
   PENDING_PAYMENT --> CANCELLED: bệnh nhân huỷ giữ chỗ
   EXPIRED --> CONFIRMED: IPN đến muộn nhưng slot còn trống
-  CONFIRMED --> CHECKED_IN: check-in tại phòng khám
+  CONFIRMED --> CHECKED_IN: bác sĩ check-in (startAt - 60' .. endAt + 30')
   CONFIRMED --> CANCELLED: huỷ, hoàn tiền theo chính sách
-  CONFIRMED --> NO_SHOW: quá giờ không đến
+  CONFIRMED --> NO_SHOW: job endAt + 30' hoặc bác sĩ đánh dấu (sau startAt)
   CHECKED_IN --> COMPLETED: bác sĩ kết thúc khám
   COMPLETED --> [*]
   CANCELLED --> [*]
@@ -968,8 +969,8 @@ interface PaymentProviderAdapter {
 | Queue | Job | Kích hoạt | jobId (idempotent) | Ghi chú |
 |---|---|---|---|---|
 | `booking` | `expire-hold` | Delay `HOLD_TTL + GRACE` sau khi hold | `expire-{apptId}` | Remove khi confirm hoặc cancel |
-| `booking` | `generate-slots` | Repeatable 00:10 hằng ngày | `generate-slots:{yyyyMMdd}` | Sinh tiếp tới N+30 ngày |
-| `booking` | `regenerate-doctor-slots` | Bác sĩ sửa lịch mẫu hoặc ngày nghỉ | `regen:{doctorId}:{ts}` | |
+| `booking` | `generate-slots` | Repeatable 00:10 hằng ngày | `generate-slots:{yyyyMMdd}` | Sinh tiếp tới N+30 ngày, huỷ lịch bị ngày nghỉ đè, quét no-show bị lỡ |
+| `booking` | `regenerate-doctor-slots` | Bác sĩ sửa lịch mẫu hoặc ngày nghỉ, admin đổi hồ sơ/khoá bác sĩ | `regen:{doctorId}:{ts}` | Sau khi sinh lại thì huỷ lịch bị ngày nghỉ đè |
 | `booking` | `mark-no-show` | Delay tới `endAt + 30'` | `noshow-{apptId}` | |
 | `notification` | `reminder` | Delay tới `startAt - 24h` và `startAt - 2h` | `reminder:24h:{apptId}`, `reminder:2h:{apptId}` | Bỏ qua nếu thời điểm đã qua |
 | `notification` | `send-email` | Mọi sự kiện cần email | `email:{type}:{entityId}` | Retry 5 lần |
@@ -987,7 +988,7 @@ interface PaymentProviderAdapter {
 - Notification in-app có `dedupeKey @unique` (`{fact}:{entityId}:{userId}`): job domain-event hoặc reminder chạy lại không tạo bản ghi hay push trùng. Email đã idempotent nhờ jobId.
 - Job chạy sớm (lệch đồng hồ, slot bị dời) thì `job.moveToDelayed(dueAt, token)` rồi ném `DelayedError`, không tốn lượt thử (`mark-no-show`).
 - Lưới an toàn: job `generate-slots` hằng ngày gọi `sweepOverdueNoShows` cho lịch `CONFIRMED` đã quá `endAt + 30'` mà job no-show bị lỡ. Nhắc lịch 24h bị bỏ qua nếu khung 2h đã bắt đầu (worker chết lâu rồi chạy lại).
-- Bull Board ở `/admin/queues`, chỉ Admin vào được.
+- Bull Board ở `/api/v1/admin/queues`. Vì access token chỉ nằm trong bộ nhớ của SPA (điều hướng trình duyệt không mang theo được), Bull Board dùng **HTTP Basic** với `BULL_BOARD_USER`/`BULL_BOARD_PASSWORD` riêng và chỉ được mount khi có mật khẩu.
 - **Triển khai:** worker chạy process riêng (`node dist/worker.js`). Ở bản demo một instance có thể bật `RUN_WORKER_IN_API=true` để API và worker chạy chung một process cho tiết kiệm.
 
 ### 9.3 Email
@@ -1069,6 +1070,12 @@ Cách này không cần redirect OAuth phía server nên tránh được vấn �
 
 Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**, mọi lượt xem đều ghi `AuditLog(action: 'record.view')`.
 
+Chi tiết triển khai:
+- Key do API cấp: `records/{patientId}/p-{uuid}.{ext}` (bệnh nhân tải lên) hoặc `d-{uuid}` (bác sĩ đính kèm). `POST /records` chỉ nhận key đúng tiền tố của chính bệnh nhân, rồi `HEAD` object để lấy **kích thước và Content-Type thật** (presigned PUT đã ràng buộc cả hai); sai loại hoặc quá 10MB thì xoá object và trả 422/413.
+- Bác sĩ: `GET /doctor/patients/:patientId/records` (ghi `record.list`), `GET /doctor/records/:id/download-url`, `POST /doctor/appointments/:id/records/upload-url` · `POST /doctor/appointments/:id/records` (chỉ khi lịch đã `CHECKED_IN` hoặc `COMPLETED`). "Có lịch với mình" nghĩa là một lịch `CONFIRMED`/`CHECKED_IN`/`COMPLETED`; không thoả thì 404.
+- Bệnh nhân chỉ xoá được tệp mình tải lên (`record.delete`). Admin xem qua `GET /admin/records/:id/download-url`.
+- Dev dùng MinIO trong docker compose (`S3_FORCE_PATH_STYLE=true`); thiếu credential thì API trả 503 `STORAGE_UNAVAILABLE`.
+
 ---
 
 ## 12. Thiết kế API
@@ -1144,7 +1151,7 @@ Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**,
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET | `/doctor/appointments?date=&status=` | Lịch của tôi |
+| GET | `/doctor/appointments?date=&status=` | Lịch của tôi trong một ngày (mặc định hôm nay), chỉ lịch đã từng xác nhận |
 | PATCH | `/doctor/appointments/:id/check-in` · `/complete` (`{ notes }`) · `/no-show` | |
 | GET/PUT | `/doctor/schedule/weekly` | Lịch mẫu theo tuần (thay cả bộ) |
 | GET/POST/DELETE | `/doctor/schedule/exceptions` | Ngày nghỉ |
@@ -1155,12 +1162,12 @@ Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**,
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET/POST/PATCH/DELETE | `/admin/doctors` | Tạo bác sĩ thì gửi lời mời |
+| GET/POST/PATCH/DELETE | `/admin/doctors` | Tạo bác sĩ thì gửi lời mời (`POST /admin/doctors/:id/invite` gửi lại). DELETE là **xoá mềm**: khoá tài khoản và ngừng nhận lịch, giữ lịch sử |
 | GET/POST/PATCH/DELETE | `/admin/specialties` | |
-| GET/PATCH | `/admin/users` | Khoá/mở |
+| GET/PATCH | `/admin/users` | Khoá/mở. Khoá thì tăng `tokenVersion` và thu hồi mọi refresh token; bác sĩ bị khoá thì ngừng nhận lịch. Không tự khoá chính mình (`CANNOT_MODIFY_SELF`) |
 | GET | `/admin/appointments?…` · POST `/admin/appointments/:id/cancel` | |
 | GET | `/admin/payments?status=` · POST `/admin/payments/:id/refund` | |
-| GET | `/admin/stats/overview?from=&to=` | Doanh thu, số lịch, tỉ lệ huỷ, tỉ lệ không đến |
+| GET | `/admin/stats/overview?from=&to=` | Doanh thu (payment `SUCCEEDED`/`REFUNDED` theo ngày trả, trừ phần đã hoàn), số lịch theo ngày khám (chỉ lịch từng `CONFIRMED`), tỉ lệ huỷ, tỉ lệ không đến, theo chuyên khoa, top 5 bác sĩ. Mặc định 30 ngày, tối đa 366 ngày |
 | GET | `/admin/stats/revenue?groupBy=day\|month` | Cho biểu đồ |
 | GET | `/admin/audit-logs` | |
 
@@ -1339,6 +1346,7 @@ DATABASE_URL=postgresql://medibook:medibook@localhost:5432/medibook
 REDIS_URL=redis://localhost:6379
 CLINIC_TIMEZONE=Asia/Ho_Chi_Minh
 BOOKING_HOLD_TTL_SECONDS=600
+CANCEL_FULL_REFUND_HOURS=24                # bệnh nhân huỷ trước >= N giờ thì hoàn 100%
 BOOKING_HOLD_GRACE_SECONDS=120
 BOOKING_MIN_LEAD_MINUTES=30
 BOOKING_OPEN_DAYS=30
@@ -1372,6 +1380,9 @@ S3_REGION=
 S3_BUCKET=medibook-records
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
+S3_FORCE_PATH_STYLE=false                  # true cho MinIO khi dev
+BULL_BOARD_USER=admin
+BULL_BOARD_PASSWORD=                       # để trống thì không mount Bull Board
 
 MAIL_FROM="MediBook <no-reply@medibook.local>"
 RESEND_API_KEY=                          # trống → dùng SMTP

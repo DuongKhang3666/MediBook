@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PaymentStatus } from '@prisma/client';
+import { PaymentStatus, type Prisma } from '@prisma/client';
 import { UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { DomainEvent, NotificationEventsProducer } from '../notifications/notification-events';
@@ -69,6 +69,50 @@ export class PaymentRefundsService {
       await this.settlement.notifyPaymentUpdated(paymentId);
     }
     return outcome;
+  }
+
+  /**
+   * Transaction variant of `requestRefund` for flows that change the appointment in the same
+   * transaction (cancellation), so the status change and the refund request commit together.
+   * Lock order Payment -> Appointment -> Slot: the caller must hold this Payment row lock before
+   * it locks the Appointment (e.g. `lockPaymentsOf` first); this method then re-takes the same
+   * lock, which is a no-op. Called first, it takes the lock itself.
+   * SUCCEEDED -> REFUND_PENDING, conditional. Returns false when the payment is not SUCCEEDED.
+   * After commit the caller must call `afterRefundMarked` (enqueue + payment:updated). No
+   * REFUND_REQUESTED event: the caller announces the refund with its own domain event.
+   */
+  async markRefundPendingInTx(
+    tx: Prisma.TransactionClient,
+    paymentId: string,
+    amount: number,
+    reason: string,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      throw new Error(`Invalid refund amount ${amount}`);
+    }
+    const rows = await tx.$queryRaw<
+      { status: PaymentStatus; amount: number; refundedAmount: number }[]
+    >`SELECT status::text AS status, amount, "refundedAmount" FROM "Payment"
+      WHERE id = ${paymentId} FOR UPDATE`;
+    const p = rows[0];
+    if (!p || p.status !== PaymentStatus.SUCCEEDED) return false;
+    if (amount > p.amount - p.refundedAmount) {
+      throw new Error(`Refund ${amount} exceeds the refundable amount of payment ${paymentId}`);
+    }
+    const { count } = await tx.payment.updateMany({
+      where: { id: paymentId, status: PaymentStatus.SUCCEEDED },
+      data: { status: PaymentStatus.REFUND_PENDING, failureReason: reason.slice(0, 120) },
+    });
+    return count === 1;
+  }
+
+  /**
+   * Post-commit half of `markRefundPendingInTx`. Never throws: a lost enqueue is re-added by the
+   * reconcile sweep (REFUND_PENDING without a live job).
+   */
+  async afterRefundMarked(refund: { paymentId: string; amount: number; reason: string }) {
+    await this.settlement.enqueueRefund(refund);
+    await this.settlement.notifyPaymentUpdated(refund.paymentId);
   }
 
   /**

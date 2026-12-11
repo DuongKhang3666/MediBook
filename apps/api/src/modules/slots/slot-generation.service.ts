@@ -209,8 +209,10 @@ export class SlotGenerationService {
       keepKeys = new Set(deletedIds.map(slotHoldKey));
 
       if (result.bookedConflicts.length > 0) {
-        // TODO(phase-3/4): cancel these CONFIRMED appointments, refund 100%, notify patients
-        // (SYSTEM_DESIGN 6.1) and alert admins.
+        // Those covered by a day off are cancelled with a full refund right after this run
+        // (BookingQueueProcessor -> AppointmentCancellationService.cancelDayOffConflicts).
+        // Others (weekly template or slot duration changed) stay booked: the visit was paid
+        // under the old schedule, so only a person may cancel it.
         this.logger.warn(
           `Doctor ${doctorId}: ${result.bookedConflicts.length} booked slot(s) outside the new ` +
             `schedule kept: ${result.bookedConflicts.join(', ')}`,
@@ -228,6 +230,47 @@ export class SlotGenerationService {
         lockValue,
       );
     }
+  }
+
+  /**
+   * What a future BOOKED slot becomes when its appointment is cancelled, decided inside the
+   * caller's transaction (before it updates the slot). AVAILABLE only if regeneration would keep
+   * it bookable right now: the doctor takes bookings, the slot matches the current schedule
+   * exactly (so a day off or a changed weekly template blocks it) and no other live slot of the
+   * doctor overlaps it. Anything else is BLOCKED; a later regeneration unblocks it if the
+   * schedule returns.
+   *
+   * Takes the per-doctor generation lock so the schedule read cannot race a regeneration (whose
+   * schedule change always commits before the regeneration runs). Lock order for the caller:
+   * Payment -> Appointment -> doctor lock -> Slot; regeneration takes the doctor lock and then
+   * Slot rows, never Payment or Appointment locks, so this cannot deadlock against it.
+   */
+  async freedSlotStatus(
+    tx: Tx,
+    slot: { id: string; doctorId: string; startAt: Date; endAt: Date },
+  ): Promise<typeof SlotStatus.AVAILABLE | typeof SlotStatus.BLOCKED> {
+    await lockDoctor(tx, slot.doctorId);
+    const now = this.clock.now();
+    if (slot.startAt <= now) return SlotStatus.BLOCKED;
+    const state = await this.loadSchedule(tx, slot.doctorId, now);
+    if (!state?.bookable) return SlotStatus.BLOCKED;
+    const inSchedule = state.computed.some(
+      (c) =>
+        c.startAt.getTime() === slot.startAt.getTime() &&
+        c.endAt.getTime() === slot.endAt.getTime(),
+    );
+    if (!inSchedule) return SlotStatus.BLOCKED;
+    const clash = await tx.slot.findFirst({
+      where: {
+        doctorId: slot.doctorId,
+        id: { not: slot.id },
+        status: { not: SlotStatus.BLOCKED },
+        startAt: { lt: slot.endAt },
+        endAt: { gt: slot.startAt },
+      },
+      select: { id: true },
+    });
+    return clash ? SlotStatus.BLOCKED : SlotStatus.AVAILABLE;
   }
 
   /** After commit: one `slots:changed` per affected clinic day (deduplicated). */

@@ -1,5 +1,9 @@
 import type {
   Appointment,
+  CancelAppointmentInput,
+  CancelAppointmentResponse,
+  CreateReviewInput,
+  MyReview,
   HoldRequest,
   HoldResponse,
   MyAppointmentsQuery,
@@ -19,6 +23,16 @@ export const appointmentsApi = {
   releaseHold: (id: string) =>
     apiFetch<void>(`/appointments/${encodeURIComponent(id)}/hold`, { method: 'DELETE' }),
   get: (id: string) => apiFetch<Appointment>(`/appointments/${encodeURIComponent(id)}`),
+  cancel: (id: string, input: CancelAppointmentInput) =>
+    apiFetch<CancelAppointmentResponse>(`/appointments/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: input,
+    }),
+  review: (id: string, input: CreateReviewInput) =>
+    apiFetch<MyReview>(`/appointments/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: input,
+    }),
   mine: (query: Partial<MyAppointmentsQuery>) =>
     apiFetchEnvelope<{ data: Appointment[]; meta: PaginationMeta }>(
       `/appointments/me${toSearchParams(query)}`,
@@ -27,6 +41,16 @@ export const appointmentsApi = {
 
 export const appointmentKeys = {
   detail: (id: string) => ['appointments', id] as const,
+  cancel: (id: string, input: CancelAppointmentInput) =>
+    apiFetch<CancelAppointmentResponse>(`/appointments/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: input,
+    }),
+  review: (id: string, input: CreateReviewInput) =>
+    apiFetch<MyReview>(`/appointments/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: input,
+    }),
   mine: (query: Partial<MyAppointmentsQuery>) => ['appointments', 'me', query] as const,
   all: ['appointments'] as const,
 };

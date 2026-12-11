@@ -8,6 +8,7 @@ import {
   QueueName,
   type RegenerateDoctorSlotsJobData,
 } from '../../infra/queue/queue.constants';
+import { AppointmentCancellationService } from '../appointments/appointment-cancellation.service';
 import { AppointmentLifecycleService } from '../booking/appointment-lifecycle.service';
 import { SlotGenerationService } from './slot-generation.service';
 
@@ -23,6 +24,7 @@ export class BookingQueueProcessor extends WorkerHost {
   constructor(
     private readonly generation: SlotGenerationService,
     private readonly lifecycle: AppointmentLifecycleService,
+    private readonly cancellation: AppointmentCancellationService,
   ) {
     super();
   }
@@ -37,6 +39,9 @@ export class BookingQueueProcessor extends WorkerHost {
           .catch((err: unknown) =>
             this.logger.error('No-show sweep failed', err instanceof Error ? err : String(err)),
           );
+        // Also repairs a regeneration whose day-off cancellation failed for good. Throws (job
+        // retries; regeneration is idempotent) if any cancellation failed.
+        await this.cancellation.cancelDayOffConflicts();
         return result;
       }
       case BookingJob.REGENERATE_DOCTOR_SLOTS: {
@@ -45,7 +50,11 @@ export class BookingQueueProcessor extends WorkerHost {
           this.logger.warn(`Job ${job.id ?? '-'} has no doctorId; skipped`);
           return undefined;
         }
-        return this.generation.regenerateDoctor(doctorId);
+        // Regenerate first (blocks free slots of the day off, so nobody books them meanwhile),
+        // then cancel the CONFIRMED visits the day off covers (100% refund + notice).
+        const result = await this.generation.regenerateDoctor(doctorId);
+        const cancelled = await this.cancellation.cancelDayOffConflicts(doctorId);
+        return { ...result, dayOffCancelled: cancelled };
       }
       case BookingJob.EXPIRE_HOLD: {
         const { appointmentId } = (job as Job<ExpireHoldJobData>).data;

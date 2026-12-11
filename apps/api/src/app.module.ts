@@ -21,6 +21,11 @@ import { NotificationsWorkerModule } from './modules/notifications/notifications
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PaymentsWorkerModule } from './modules/payments/payments-worker.module';
 import { RealtimeEmitterModule, RealtimeGatewaysModule } from './modules/realtime/realtime.module';
+import { AdminModule } from './modules/admin/admin.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { RecordsModule } from './modules/records/records.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
+import { StorageModule } from './infra/storage/storage.module';
 import { SlotsModule } from './modules/slots/slots.module';
 import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
 import { UsersModule } from './modules/users/users.module';
@@ -34,6 +39,8 @@ import { UsersModule } from './modules/users/users.module';
     BookingJobsModule,
     RealtimeEmitterModule,
     CacheModule,
+    StorageModule,
+    AuditModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -50,6 +57,9 @@ import { UsersModule } from './modules/users/users.module';
     RealtimeGatewaysModule,
     ConditionalModule.registerWhen(SlotsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
     PaymentsModule,
+    ReviewsModule,
+    RecordsModule,
+    AdminModule,
     ConditionalModule.registerWhen(PaymentsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
   ],
   providers: [

@@ -302,7 +302,7 @@ model MedicalRecord {
   appointmentId String?
   uploadedById  String
   title         String
-  fileKey       String // key trong bucket private
+  fileKey       String         @unique // key trong bucket private
   mimeType      String
   sizeBytes     Int
   createdAt     DateTime       @default(now())

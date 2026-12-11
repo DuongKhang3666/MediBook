@@ -1,4 +1,4 @@
-# Dev stack. Usually: `docker compose up -d postgres redis mailpit`, then `pnpm dev` on the host.
+# Dev stack. Usually: `docker compose up -d postgres redis mailpit minio minio-init`, then `pnpm dev` on the host.
 # Full containerized stack: `docker compose --profile full up -d --build`.
 name: medibook
 
@@ -37,6 +37,34 @@ services:
     ports:
       - '1025:1025'
       - '8025:8025'
+
+  # S3-compatible private bucket for medical records in dev (SYSTEM_DESIGN 11). Console: :9001.
+  minio:
+    image: minio/minio
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: medibook
+      MINIO_ROOT_PASSWORD: medibook-secret
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Creates the private bucket once MinIO is up.
+  minio-init:
+    image: minio/mc
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 medibook medibook-secret &&
+             mc mb --ignore-existing local/medibook-records &&
+             mc anonymous set none local/medibook-records"
 
   api:
     profiles: ['full']
@@ -89,3 +117,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  minio-data:

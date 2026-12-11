@@ -9,9 +9,14 @@ import {
 import { type Prisma } from '@prisma/client';
 import { type AuthPrincipal } from '../../common/auth/auth-principal';
 import { AppException } from '../../common/exceptions/app.exception';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { Clock } from '../slots/clock';
-import { appointmentSelect, toAppointment } from './appointment.mapper';
+import {
+  type AppointmentViewContext,
+  appointmentSelect,
+  toAppointment,
+} from './appointment.mapper';
 
 /** Read side of appointments. Ownership is checked here, not in guards (SYSTEM_DESIGN 10.4). */
 @Injectable()
@@ -19,6 +24,7 @@ export class AppointmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
+    private readonly config: AppConfigService,
   ) {}
 
   /** Upcoming: startAt >= now, soonest first. Past (and unscoped): latest first. */
@@ -45,7 +51,8 @@ export class AppointmentsService {
       }),
       this.prisma.appointment.count({ where }),
     ]);
-    return { data: rows.map(toAppointment), meta: { page, pageSize, total } };
+    const view = this.viewContext(true, now);
+    return { data: rows.map((r) => toAppointment(r, view)), meta: { page, pageSize, total } };
   }
 
   /** Owner patient, the appointment's doctor, or an admin; everyone else gets 404. */
@@ -58,12 +65,20 @@ export class AppointmentsService {
         doctor: { select: { ...appointmentSelect.doctor.select, userId: true } },
       },
     });
+    const isPatient = !!row && row.patient.userId === user.id;
     const allowed =
-      !!row &&
-      (user.role === Role.ADMIN || row.patient.userId === user.id || row.doctor.userId === user.id);
+      !!row && (user.role === Role.ADMIN || isPatient || row.doctor.userId === user.id);
     if (!row || !allowed) {
       throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND, 'Không tìm thấy lịch hẹn');
     }
-    return toAppointment(row);
+    return toAppointment(row, this.viewContext(isPatient, this.clock.now()));
+  }
+
+  private viewContext(viewerIsPatient: boolean, now: Date): AppointmentViewContext {
+    return {
+      viewerIsPatient,
+      now,
+      fullRefundHours: this.config.get('CANCEL_FULL_REFUND_HOURS'),
+    };
   }
 }

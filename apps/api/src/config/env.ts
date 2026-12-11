@@ -18,6 +18,8 @@ export const envSchema = z.object({
     .string()
     .min(1)
     .default('Phòng khám MediBook, 123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh'),
+  /** Patient cancellations at least this many hours before the visit are refunded 100% (2.4). */
+  CANCEL_FULL_REFUND_HOURS: z.coerce.number().int().min(0).max(720).default(24),
   BOOKING_HOLD_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   BOOKING_HOLD_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(120),
   BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(30),
@@ -51,6 +53,9 @@ export const envSchema = z.object({
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
 
+  /** Bull Board (/api/v1/admin/queues) is mounted only when a password is set. */
+  BULL_BOARD_USER: z.string().default('admin'),
+  BULL_BOARD_PASSWORD: optional,
   CLOUDINARY_CLOUD_NAME: optional,
   CLOUDINARY_API_KEY: optional,
   CLOUDINARY_API_SECRET: optional,
@@ -59,6 +64,8 @@ export const envSchema = z.object({
   S3_BUCKET: z.string().default('medibook-records'),
   S3_ACCESS_KEY_ID: optional,
   S3_SECRET_ACCESS_KEY: optional,
+  /** MinIO (dev) needs path-style URLs; AWS S3 and R2 work with the default. */
+  S3_FORCE_PATH_STYLE: z.stringbool().default(false),
 
   MAIL_FROM: z.string().default('MediBook <no-reply@medibook.local>'),
   RESEND_API_KEY: optional,
@@ -106,6 +113,10 @@ function productionProblems(raw: Record<string, unknown>, env: Env): string[] {
     problems.push('TRUST_PROXY: required in production (number of proxy hops in front of the API)');
   } else if (trustProxy === 'true') {
     problems.push('TRUST_PROXY: "true" trusts every hop and allows IP spoofing; use a hop count');
+  }
+  // Bull Board is reachable from the internet through the web rewrite and has no rate limit.
+  if (env.BULL_BOARD_PASSWORD !== undefined && env.BULL_BOARD_PASSWORD.length < 16) {
+    problems.push('BULL_BOARD_PASSWORD: at least 16 characters in production (or leave it empty)');
   }
   return problems;
 }

@@ -1,5 +1,6 @@
-import { type Appointment } from '@medibook/shared';
-import { Prisma } from '@prisma/client';
+import { type Appointment, type AppointmentPatient, type StaffAppointment } from '@medibook/shared';
+import { PaymentStatus, Prisma } from '@prisma/client';
+import { cancellationPreview } from './cancellation-policy';
 
 export const appointmentSelect = {
   id: true,
@@ -10,8 +11,11 @@ export const appointmentSelect = {
   reason: true,
   holdExpiresAt: true,
   confirmedAt: true,
+  checkedInAt: true,
+  completedAt: true,
   cancelledAt: true,
   cancelReason: true,
+  doctorNotes: true,
   createdAt: true,
   slot: { select: { startAt: true, endAt: true } },
   doctor: {
@@ -22,11 +26,78 @@ export const appointmentSelect = {
       specialty: { select: { name: true } },
     },
   },
+  /** For the cancellation preview: what a cancellation now would refund. */
+  payments: {
+    where: { status: PaymentStatus.SUCCEEDED },
+    select: { amount: true, refundedAmount: true },
+  },
+  /** `canReview`: Review.appointmentId is unique. */
+  review: { select: { id: true } },
 } satisfies Prisma.AppointmentSelect;
 
 export type AppointmentRow = Prisma.AppointmentGetPayload<{ select: typeof appointmentSelect }>;
 
-export function toAppointment(row: AppointmentRow): Appointment {
+/** Who is looking: the cancellation hint is only for the patient who owns the appointment. */
+export interface AppointmentViewContext {
+  viewerIsPatient: boolean;
+  now: Date;
+  fullRefundHours: number;
+}
+
+/** Without a context (staff views, socket-free internal use) `cancellation` is null. */
+export function toAppointment(row: AppointmentRow, view?: AppointmentViewContext): Appointment {
+  return {
+    ...baseFields(row),
+    cancellation: view
+      ? cancellationPreview({
+          viewerIsPatient: view.viewerIsPatient,
+          status: row.status,
+          startAt: row.slot.startAt,
+          now: view.now,
+          fullRefundHours: view.fullRefundHours,
+          succeededPayments: row.payments,
+        })
+      : null,
+    canReview: row.status === 'COMPLETED' && row.review === null,
+  };
+}
+
+// ---- Staff (doctor / admin) view ----
+
+const patientSelect = {
+  id: true,
+  dateOfBirth: true,
+  gender: true,
+  allergies: true,
+  user: { select: { fullName: true, phone: true } },
+} satisfies Prisma.PatientProfileSelect;
+
+export const staffAppointmentSelect = {
+  ...appointmentSelect,
+  patient: { select: patientSelect },
+} satisfies Prisma.AppointmentSelect;
+
+export type StaffAppointmentRow = Prisma.AppointmentGetPayload<{
+  select: typeof staffAppointmentSelect;
+}>;
+
+export function toStaffAppointment(row: StaffAppointmentRow): StaffAppointment {
+  return { ...baseFields(row), patient: toAppointmentPatient(row.patient) };
+}
+
+function toAppointmentPatient(p: StaffAppointmentRow['patient']): AppointmentPatient {
+  return {
+    id: p.id,
+    fullName: p.user.fullName,
+    phone: p.user.phone,
+    // @db.Date: a calendar date at UTC midnight.
+    dateOfBirth: p.dateOfBirth ? p.dateOfBirth.toISOString().slice(0, 10) : null,
+    gender: p.gender,
+    allergies: p.allergies,
+  };
+}
+
+function baseFields(row: AppointmentRow): Omit<Appointment, 'cancellation' | 'canReview'> {
   return {
     id: row.id,
     code: row.code,
@@ -45,8 +116,11 @@ export function toAppointment(row: AppointmentRow): Appointment {
     reason: row.reason,
     holdExpiresAt: row.holdExpiresAt?.toISOString() ?? null,
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
+    checkedInAt: row.checkedInAt?.toISOString() ?? null,
+    completedAt: row.completedAt?.toISOString() ?? null,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     cancelReason: row.cancelReason,
+    doctorNotes: row.doctorNotes,
     createdAt: row.createdAt.toISOString(),
   };
 }

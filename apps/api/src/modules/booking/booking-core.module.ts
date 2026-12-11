@@ -10,11 +10,12 @@ import { HoldService } from './hold.service';
  * Booking engine services, shared by the HTTP API, the worker (expire-hold) and the payments
  * module (confirmInTx / afterConfirmed). Needs the global Prisma, Redis, Queue and
  * RealtimeEmitter modules. NotificationsModule must never import booking (no cycle).
- * BookingJobs is exported for Phase 6 cancellation (`cancelMarkNoShow`).
+ * BookingJobs and HoldSideEffects are exported for cancellation of CONFIRMED appointments
+ * (AppointmentsCoreModule: `cancelMarkNoShow`, slot announcements).
  */
 @Module({
   imports: [SlotsCoreModule, NotificationsModule],
   providers: [HoldService, AppointmentLifecycleService, HoldSideEffects, BookingJobs],
-  exports: [HoldService, AppointmentLifecycleService, BookingJobs],
+  exports: [HoldService, AppointmentLifecycleService, BookingJobs, HoldSideEffects],
 })
 export class BookingCoreModule {}

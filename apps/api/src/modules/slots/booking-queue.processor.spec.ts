@@ -1,5 +1,6 @@
 import { DelayedError, type Job } from 'bullmq';
 import { BookingJob } from '../../infra/queue/queue.constants';
+import { type AppointmentCancellationService } from '../appointments/appointment-cancellation.service';
 import { type AppointmentLifecycleService } from '../booking/appointment-lifecycle.service';
 import { BookingQueueProcessor } from './booking-queue.processor';
 import { type SlotGenerationService } from './slot-generation.service';
@@ -14,9 +15,11 @@ describe('BookingQueueProcessor', () => {
     markNoShow: jest.fn().mockResolvedValue({ outcome: 'NO_SHOW' }),
     sweepOverdueNoShows: jest.fn().mockResolvedValue(0),
   };
+  const cancellation = { cancelDayOffConflicts: jest.fn().mockResolvedValue(0) };
   const processor = new BookingQueueProcessor(
     generation as unknown as SlotGenerationService,
     lifecycle as unknown as AppointmentLifecycleService,
+    cancellation as unknown as AppointmentCancellationService,
   );
   const job = (name: string, data: unknown = {}): Job => ({ name, data, id: 'j1' }) as Job;
 
@@ -26,6 +29,7 @@ describe('BookingQueueProcessor', () => {
     await processor.process(job(BookingJob.GENERATE_SLOTS));
     expect(generation.generateForAllDoctors).toHaveBeenCalledTimes(1);
     expect(lifecycle.sweepOverdueNoShows).toHaveBeenCalledTimes(1);
+    expect(cancellation.cancelDayOffConflicts).toHaveBeenCalledWith();
   });
 
   it('keeps generate-slots successful when the no-show sweep fails', async () => {
@@ -37,6 +41,21 @@ describe('BookingQueueProcessor', () => {
   it('dispatches regenerate-doctor-slots with the doctor id', async () => {
     await processor.process(job(BookingJob.REGENERATE_DOCTOR_SLOTS, { doctorId: 'd1' }));
     expect(generation.regenerateDoctor).toHaveBeenCalledWith('d1');
+  });
+
+  it('cancels day-off conflicts after regenerating, and fails the job if that fails', async () => {
+    await expect(
+      processor.process(job(BookingJob.REGENERATE_DOCTOR_SLOTS, { doctorId: 'd1' })),
+    ).resolves.toEqual({ dayOffCancelled: 0 });
+    expect(cancellation.cancelDayOffConflicts).toHaveBeenCalledWith('d1');
+    expect(generation.regenerateDoctor.mock.invocationCallOrder[0]).toBeLessThan(
+      cancellation.cancelDayOffConflicts.mock.invocationCallOrder[0]!,
+    );
+
+    cancellation.cancelDayOffConflicts.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      processor.process(job(BookingJob.REGENERATE_DOCTOR_SLOTS, { doctorId: 'd1' })),
+    ).rejects.toThrow('db down');
   });
 
   it('skips malformed regenerate jobs and unknown job names without throwing', async () => {

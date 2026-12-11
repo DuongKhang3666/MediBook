@@ -61,7 +61,7 @@ function ShellHeader({ nav }: { nav: readonly NavItem[] }) {
         </Link>
         <nav
           aria-label="Điều hướng chính"
-          className="order-3 flex w-full gap-4 text-sm sm:order-none sm:w-auto"
+          className="order-3 flex w-full flex-wrap gap-x-4 gap-y-1 text-sm sm:order-none sm:w-auto"
         >
           {nav.map((item) => {
             const active = pathname === item.href;

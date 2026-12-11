@@ -1,13 +1,8 @@
 import type { Metadata } from 'next';
-import { AccountSummary } from '@/features/auth/components/account-summary';
+import { DoctorDay } from '@/features/doctor-appointments/components/doctor-day';
 
-export const metadata: Metadata = { title: 'Bác sĩ' };
+export const metadata: Metadata = { title: 'Lịch khám hôm nay' };
 
 export default function DoctorDashboardPage() {
-  return (
-    <AccountSummary
-      title="Bảng điều khiển bác sĩ"
-      note="Lịch khám hôm nay sẽ hiển thị ở đây (Phase 3)."
-    />
-  );
+  return <DoctorDay title="Lịch khám" />;
 }

@@ -8,6 +8,8 @@ import {
 } from '@nestjs/swagger';
 import {
   appointmentSchema,
+  cancelAppointmentResponseSchema,
+  cancelAppointmentSchema,
   holdRequestSchema,
   holdResponseSchema,
   myAppointmentsQuerySchema,
@@ -19,7 +21,9 @@ import { type AuthPrincipal } from '../../common/auth/auth-principal';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { HoldService } from '../booking/hold.service';
+import { AppointmentCancellationService } from './appointment-cancellation.service';
 import { AppointmentsService } from './appointments.service';
+import { CancelActor } from './cancellation-policy';
 
 const meta = z.object({ page: z.number(), pageSize: z.number(), total: z.number() });
 
@@ -30,6 +34,8 @@ class AppointmentListEnvelopeDto extends createZodDto(
   z.object({ data: z.array(appointmentSchema), meta }),
 ) {}
 class AppointmentEnvelopeDto extends createZodDto(z.object({ data: appointmentSchema })) {}
+class CancelAppointmentDto extends createZodDto(cancelAppointmentSchema) {}
+class CancelEnvelopeDto extends createZodDto(z.object({ data: cancelAppointmentResponseSchema })) {}
 
 @ApiTags('appointments')
 @Controller('appointments')
@@ -37,6 +43,7 @@ export class AppointmentsController {
   constructor(
     private readonly holds: HoldService,
     private readonly appointments: AppointmentsService,
+    private readonly cancellation: AppointmentCancellationService,
   ) {}
 
   @Post('hold')
@@ -70,6 +77,28 @@ export class AppointmentsController {
     @Query() query: MyAppointmentsQueryDto,
   ): Promise<AppointmentListEnvelopeDto> {
     return this.appointments.listMine(user, query);
+  }
+
+  @Post(':id/cancel')
+  @Roles(Role.PATIENT)
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Huỷ lịch đã xác nhận (hoàn 100% nếu còn từ 24 giờ trở lên trước giờ khám)',
+  })
+  @ApiOkResponse({ type: CancelEnvelopeDto })
+  async cancel(
+    @CurrentUser() user: AuthPrincipal,
+    @Param('id') id: string,
+    @Body() body: CancelAppointmentDto,
+  ): Promise<CancelEnvelopeDto> {
+    const { refundAmount } = await this.cancellation.cancel({
+      appointmentId: id,
+      actor: CancelActor.PATIENT,
+      actorUserId: user.id,
+      reason: body.reason,
+      expectedRefundAmount: body.expectedRefundAmount,
+    });
+    return { data: { appointment: await this.appointments.getForUser(user, id), refundAmount } };
   }
 
   @Get(':id')

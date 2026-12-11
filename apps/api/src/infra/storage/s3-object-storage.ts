@@ -1,0 +1,87 @@
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  NotFound,
+  PutObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable } from '@nestjs/common';
+import { AppConfigService } from '../../config/app-config.service';
+import { ObjectStorage, type PresignedUrl, type StoredObject } from './object-storage';
+
+/** AWS S3, Cloudflare R2 (S3_ENDPOINT) or MinIO in dev (S3_FORCE_PATH_STYLE). */
+@Injectable()
+export class S3ObjectStorage extends ObjectStorage {
+  readonly configured: boolean;
+  private readonly bucket: string;
+  private clientInstance: S3Client | null = null;
+
+  constructor(private readonly config: AppConfigService) {
+    super();
+    this.configured = Boolean(config.get('S3_ACCESS_KEY_ID') && config.get('S3_SECRET_ACCESS_KEY'));
+    this.bucket = config.get('S3_BUCKET');
+  }
+
+  /** Created on first use, so an unconfigured dev or test environment never touches the SDK. */
+  private get client(): S3Client {
+    if (!this.clientInstance) {
+      this.clientInstance = new S3Client({
+        // R2 accepts "auto"; an empty value from .env must not reach the SDK.
+        region: this.config.get('S3_REGION') || 'auto',
+        endpoint: this.config.get('S3_ENDPOINT') || undefined,
+        forcePathStyle: this.config.get('S3_FORCE_PATH_STYLE'),
+        credentials: {
+          accessKeyId: this.config.get('S3_ACCESS_KEY_ID') ?? '',
+          secretAccessKey: this.config.get('S3_SECRET_ACCESS_KEY') ?? '',
+        },
+      });
+    }
+    return this.clientInstance;
+  }
+
+  async presignPut(
+    key: string,
+    mimeType: string,
+    sizeBytes: number,
+    ttlSeconds: number,
+  ): Promise<PresignedUrl> {
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ContentType: mimeType,
+      ContentLength: sizeBytes,
+    });
+    const url = await getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    return { url, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
+  }
+
+  async presignGet(key: string, ttlSeconds: number, fileName?: string): Promise<PresignedUrl> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ResponseContentDisposition: fileName
+        ? `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`
+        : undefined,
+    });
+    const url = await getSignedUrl(this.client, command, { expiresIn: ttlSeconds });
+    return { url, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
+  }
+
+  async head(key: string): Promise<StoredObject | null> {
+    try {
+      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return { sizeBytes: res.ContentLength ?? 0, mimeType: res.ContentType ?? null };
+    } catch (err) {
+      if (err instanceof NotFound) return null;
+      if (err instanceof S3ServiceException && err.$metadata.httpStatusCode === 404) return null;
+      throw err;
+    }
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+}
