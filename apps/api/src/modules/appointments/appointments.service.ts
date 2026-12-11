@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   type Appointment,
+  type AppointmentDetail,
   ErrorCode,
   type MyAppointmentsQuery,
   type PaginationMeta,
@@ -14,7 +15,9 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { Clock } from '../slots/clock';
 import {
   type AppointmentViewContext,
+  appointmentPaymentSelect,
   appointmentSelect,
+  pickAppointmentPayment,
   toAppointment,
 } from './appointment.mapper';
 
@@ -56,7 +59,7 @@ export class AppointmentsService {
   }
 
   /** Owner patient, the appointment's doctor, or an admin; everyone else gets 404. */
-  async getForUser(user: AuthPrincipal, id: string): Promise<Appointment> {
+  async getForUser(user: AuthPrincipal, id: string): Promise<AppointmentDetail> {
     const row = await this.prisma.appointment.findUnique({
       where: { id },
       select: {
@@ -71,7 +74,15 @@ export class AppointmentsService {
     if (!row || !allowed) {
       throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND, 'Không tìm thấy lịch hẹn');
     }
-    return toAppointment(row, this.viewContext(isPatient, this.clock.now()));
+    const payments = await this.prisma.payment.findMany({
+      where: { appointmentId: id },
+      select: appointmentPaymentSelect,
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      ...toAppointment(row, this.viewContext(isPatient, this.clock.now())),
+      payment: pickAppointmentPayment(payments),
+    };
   }
 
   private viewContext(viewerIsPatient: boolean, now: Date): AppointmentViewContext {

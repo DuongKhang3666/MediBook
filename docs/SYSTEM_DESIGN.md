@@ -1149,7 +1149,7 @@ Chi tiết triển khai:
 | POST | `/appointments/hold` | `{ slotId, reason }` → giữ chỗ |
 | DELETE | `/appointments/:id/hold` | Huỷ giữ chỗ |
 | GET | `/appointments/me?status=&page=` | Lịch của tôi |
-| GET | `/appointments/:id` | Chi tiết (kiểm tra quyền sở hữu) |
+| GET | `/appointments/:id` | Chi tiết (kiểm tra quyền sở hữu), kèm `payment`: payment đã trả (ưu tiên `SUCCEEDED` → `REFUND_PENDING` → `REFUNDED`), nếu không có thì lần thử mới nhất |
 | POST | `/appointments/:id/cancel` | `{ reason }`, hoàn tiền theo chính sách |
 | POST | `/appointments/:id/review` | `{ rating, comment }`, chỉ khi `COMPLETED` |
 | POST | `/payments` | `{ appointmentId, provider }` → `{ paymentId, payUrl \| clientSecret }` |

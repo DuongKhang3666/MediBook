@@ -1,5 +1,11 @@
-import { AppointmentStatus } from '@prisma/client';
-import { type AppointmentRow, toAppointment, toStaffAppointment } from './appointment.mapper';
+import { AppointmentStatus, PaymentProvider, PaymentStatus } from '@prisma/client';
+import {
+  type AppointmentPaymentRow,
+  type AppointmentRow,
+  pickAppointmentPayment,
+  toAppointment,
+  toStaffAppointment,
+} from './appointment.mapper';
 
 const now = new Date('2026-12-15T02:00:00.000Z');
 const inHours = (h: number) => new Date(now.getTime() + h * 3_600_000);
@@ -81,5 +87,47 @@ describe('appointment mapper', () => {
     expect(staff.doctorNotes).toBe('Tái khám sau 2 tuần');
     expect(staff).not.toHaveProperty('cancellation');
     expect(staff).not.toHaveProperty('canReview');
+  });
+});
+
+describe('pickAppointmentPayment', () => {
+  const pay = (id: string, status: PaymentStatus): AppointmentPaymentRow => ({
+    id,
+    provider: PaymentProvider.DEMO,
+    status,
+    amount: 300_000,
+    refundedAmount: status === PaymentStatus.REFUNDED ? 300_000 : 0,
+    paidAt: status === PaymentStatus.FAILED ? null : now,
+    failureReason: null,
+    createdAt: now,
+  });
+
+  it('returns null without payments', () => {
+    expect(pickAppointmentPayment([])).toBeNull();
+  });
+
+  it('prefers the paid payment over newer failed attempts', () => {
+    const picked = pickAppointmentPayment([
+      pay('p3', PaymentStatus.FAILED),
+      pay('p2', PaymentStatus.SUCCEEDED),
+      pay('p1', PaymentStatus.FAILED),
+    ]);
+    expect(picked).toMatchObject({ id: 'p2', status: 'SUCCEEDED', paidAt: now.toISOString() });
+  });
+
+  it('keeps the paid one when a duplicate payment was refunded', () => {
+    const picked = pickAppointmentPayment([
+      pay('dup', PaymentStatus.REFUNDED),
+      pay('p1', PaymentStatus.SUCCEEDED),
+    ]);
+    expect(picked?.id).toBe('p1');
+  });
+
+  it('falls back to the latest attempt', () => {
+    const picked = pickAppointmentPayment([
+      pay('p2', PaymentStatus.EXPIRED),
+      pay('p1', PaymentStatus.FAILED),
+    ]);
+    expect(picked).toMatchObject({ id: 'p2', paidAt: now.toISOString() });
   });
 });

@@ -95,7 +95,11 @@ function AppointmentRow({ appt }: { appt: Appointment }) {
   return (
     <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <Link
-        href={`/me/booking/${appt.id}`}
+        href={
+          appt.status === 'PENDING_PAYMENT'
+            ? `/me/booking/${appt.id}`
+            : `/me/appointments/${appt.id}`
+        }
         className="flex flex-wrap items-center justify-between gap-3"
       >
         <div className="space-y-0.5">

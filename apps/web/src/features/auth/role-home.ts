@@ -12,6 +12,12 @@ export const ROLE_LABEL: Record<Role, string> = {
   [Role.ADMIN]: 'Quản trị viên',
 };
 
+export const NOTIFICATIONS_PATH: Record<Role, string> = {
+  [Role.PATIENT]: '/me/notifications',
+  [Role.DOCTOR]: '/doctor/notifications',
+  [Role.ADMIN]: '/admin/notifications',
+};
+
 const PROBE_ORIGIN = 'http://next.invalid';
 
 /**

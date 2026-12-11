@@ -123,8 +123,11 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
       ) : (
         <section className="space-y-2 rounded-xl border border-green-200 bg-green-50 p-5 text-sm text-green-900">
           <p>Lịch hẹn đã được xác nhận.</p>
-          <Link href="/me/appointments" className="font-medium text-brand-700 hover:underline">
-            Xem lịch hẹn của tôi
+          <Link
+            href={`/me/appointments/${a.id}`}
+            className="font-medium text-brand-700 hover:underline"
+          >
+            Xem chi tiết lịch hẹn
           </Link>
         </section>
       )}

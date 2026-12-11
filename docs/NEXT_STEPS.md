@@ -259,8 +259,8 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P1-1 | Form sửa hồ sơ + đổi mật khẩu | P1 | [x] |
 | P1-2 | Hồ sơ sức khoẻ bệnh nhân (API + UI) | P1 | [x] |
 | P1-3 | Avatar qua MinIO, bỏ Cloudinary | P1 | [x] |
-| P1-4 | Trang chủ + header nhận biết đăng nhập | P1 | [ ] |
-| P1-5 | Dashboard bác sĩ tự làm mới | P1 | [ ] |
+| P1-4 | Trang chủ + header nhận biết đăng nhập | P1 | [x] |
+| P1-5 | Dashboard bác sĩ tự làm mới | P1 | [x] |
 | P1-6 | Seed dữ liệu demo | P1 | [ ] |
 | P1-7 | Thông báo admin cho sự cố thanh toán | P1 | [ ] |
 | P1-8 | docker compose `full` chạy trọn bộ (S3_PUBLIC_ENDPOINT) | P1 | [ ] |
@@ -269,8 +269,8 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P2-2 | repair-events retry job failed | P2 | [ ] |
 | P2-3 | Rate limit Socket.IO | P2 | [ ] |
 | P2-4 | Gộp helper ngày giờ | P2 | [ ] |
-| P2-5 | not-found / error / loading | P2 | [ ] |
-| P2-6 | Trang chi tiết lịch hẹn | P2 | [ ] |
+| P2-5 | not-found / error / loading | P2 | [x] |
+| P2-6 | Trang chi tiết lịch hẹn | P2 | [x] |
 | P2-7 | DB riêng cho e2e | P2 | [ ] |
 | P3-2 | k6 | P3 | [ ] |
 | P3-3 | Trường mới cho Payment | P3 | [ ] |

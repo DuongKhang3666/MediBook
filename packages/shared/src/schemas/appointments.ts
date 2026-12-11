@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { clinicDateSchema, paginationQuerySchema } from './common';
+import { paymentProviderSchema, paymentStatusSchema } from './payments';
 
 export const appointmentStatusSchema = z.enum([
   'PENDING_PAYMENT',
@@ -68,6 +69,26 @@ export const appointmentSchema = z.object({
   createdAt: z.string(),
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
+
+/** The payment that matters for an appointment: the paid one if any, else the latest attempt. */
+export const appointmentPaymentSchema = z.object({
+  id: z.string(),
+  provider: paymentProviderSchema,
+  status: paymentStatusSchema,
+  /** VND */
+  amount: z.number().int(),
+  /** VND refunded so far (stays 0 while a refund is still REFUND_PENDING). */
+  refundedAmount: z.number().int(),
+  paidAt: z.string().nullable(),
+  failureReason: z.string().nullable(),
+});
+export type AppointmentPayment = z.infer<typeof appointmentPaymentSchema>;
+
+/** GET /appointments/:id: the list item plus its payment. */
+export const appointmentDetailSchema = appointmentSchema.extend({
+  payment: appointmentPaymentSchema.nullable(),
+});
+export type AppointmentDetail = z.infer<typeof appointmentDetailSchema>;
 
 /** `scope` splits the patient's list into upcoming (startAt >= now) and past. */
 export const myAppointmentsQuerySchema = paginationQuerySchema.extend({

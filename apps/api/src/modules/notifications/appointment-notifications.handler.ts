@@ -366,7 +366,7 @@ export class AppointmentNotificationsHandler {
   }
 
   private appointmentUrl(id: string): string {
-    return new URL(`/me/booking/${id}`, this.config.get('APP_URL')).toString();
+    return new URL(`/me/appointments/${id}`, this.config.get('APP_URL')).toString();
   }
 }
 

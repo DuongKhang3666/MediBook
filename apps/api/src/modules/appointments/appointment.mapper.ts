@@ -1,4 +1,9 @@
-import { type Appointment, type AppointmentPatient, type StaffAppointment } from '@medibook/shared';
+import {
+  type Appointment,
+  type AppointmentPatient,
+  type AppointmentPayment,
+  type StaffAppointment,
+} from '@medibook/shared';
 import { PaymentStatus, Prisma } from '@prisma/client';
 import { cancellationPreview } from './cancellation-policy';
 
@@ -59,6 +64,46 @@ export function toAppointment(row: AppointmentRow, view?: AppointmentViewContext
         })
       : null,
     canReview: row.status === 'COMPLETED' && row.review === null,
+  };
+}
+
+export const appointmentPaymentSelect = {
+  id: true,
+  provider: true,
+  status: true,
+  amount: true,
+  refundedAmount: true,
+  paidAt: true,
+  failureReason: true,
+  createdAt: true,
+} satisfies Prisma.PaymentSelect;
+
+export type AppointmentPaymentRow = Prisma.PaymentGetPayload<{
+  select: typeof appointmentPaymentSelect;
+}>;
+
+/** Money-bearing payments first (paid, then refunding, then refunded), else the latest attempt. */
+const PAYMENT_PRIORITY: readonly PaymentStatus[] = [
+  PaymentStatus.SUCCEEDED,
+  PaymentStatus.REFUND_PENDING,
+  PaymentStatus.REFUNDED,
+];
+
+/** `rows` newest first. */
+export function pickAppointmentPayment(
+  rows: readonly AppointmentPaymentRow[],
+): AppointmentPayment | null {
+  const row =
+    PAYMENT_PRIORITY.map((s) => rows.find((r) => r.status === s)).find(Boolean) ?? rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    provider: row.provider,
+    status: row.status,
+    amount: row.amount,
+    refundedAmount: row.refundedAmount,
+    paidAt: row.paidAt?.toISOString() ?? null,
+    failureReason: row.failureReason,
   };
 }
 

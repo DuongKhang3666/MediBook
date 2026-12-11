@@ -279,6 +279,19 @@ describe('Payments + DEMO gateway (e2e)', () => {
     expect(await apptStatus(s.appointmentId)).toBe('CONFIRMED');
     expect(await slotStatus(s.slotId)).toBe('BOOKED');
 
+    // The appointment detail carries the paid payment.
+    const detail = await http().get(`/api/v1/appointments/${s.appointmentId}`).set(auth(p));
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.payment).toEqual({
+      id: s.paymentId,
+      provider: 'DEMO',
+      status: 'SUCCEEDED',
+      amount: row.amount,
+      refundedAmount: 0,
+      paidAt: row.paidAt!.toISOString(),
+      failureReason: null,
+    });
+
     const events = await eventsFor(s.txnRef);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({

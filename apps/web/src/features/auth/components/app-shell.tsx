@@ -7,7 +7,7 @@ import { type ReactNode, useState } from 'react';
 import { Avatar } from '@/features/catalog/components/doctor-card';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useAuth } from '../auth-provider';
-import { ROLE_LABEL } from '../role-home';
+import { NOTIFICATIONS_PATH, ROLE_LABEL } from '../role-home';
 import { EmailVerificationBanner } from './email-verification-banner';
 import { RoleGate } from './role-gate';
 
@@ -15,12 +15,6 @@ export interface NavItem {
   href: string;
   label: string;
 }
-
-const NOTIFICATIONS_PATH: Record<Role, string> = {
-  PATIENT: '/me/notifications',
-  DOCTOR: '/doctor/notifications',
-  ADMIN: '/admin/notifications',
-};
 
 const ACCOUNT_PATH: Record<Role, string> = {
   PATIENT: '/me/profile',

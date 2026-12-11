@@ -7,6 +7,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  appointmentDetailSchema,
   appointmentSchema,
   cancelAppointmentResponseSchema,
   cancelAppointmentSchema,
@@ -34,7 +35,7 @@ class MyAppointmentsQueryDto extends createZodDto(myAppointmentsQuerySchema) {}
 class AppointmentListEnvelopeDto extends createZodDto(
   z.object({ data: z.array(appointmentSchema), meta }),
 ) {}
-class AppointmentEnvelopeDto extends createZodDto(z.object({ data: appointmentSchema })) {}
+class AppointmentEnvelopeDto extends createZodDto(z.object({ data: appointmentDetailSchema })) {}
 class CancelAppointmentDto extends createZodDto(cancelAppointmentSchema) {}
 class CancelEnvelopeDto extends createZodDto(z.object({ data: cancelAppointmentResponseSchema })) {}
 
