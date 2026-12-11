@@ -145,4 +145,15 @@ pnpm --filter web test:e2e
     - Publishable key Stripe để ở FE; PaymentIntent `allow_redirects: 'never'`.
   - Đề xuất schema hoãn lại: `refundRequestedAmount`, `lastReconciledAt`, `refundReason`, `providerRefundId` trên Payment.
   - **Trước khi chạy MoMo thật:** chưa đối chiếu được tài liệu MoMo (chứng chỉ trang docs sai tên miền); thứ tự trường ký lấy từ code mẫu chính thức trên GitHub.
-  - Commit này kèm nền móng Phase 5 mà payments phụ thuộc (domain event `notification`, module notifications, template email); Phase 5 chưa xong.
+  - Commit này kèm nền móng Phase 5 mà payments phụ thuộc (domain event `notification`, module notifications, template email).
+- [x] Phase 5: Thông báo & job (2026-12-11)
+  - Domain event: module nghiệp vụ gọi `NotificationEventsProducer.publish()` sau commit (best effort, jobId `event:{event}:{id}`); worker `AppointmentNotificationsHandler` fan-out: notification in-app + socket `notification:new`, email (React Email, kèm `.ics` khi xác nhận), job nhắc lịch `reminder:{24h|2h}:{id}`. Sự kiện: `appointment-confirmed`, `appointment-cancelled`, `refund-requested`, `payment-refunded`.
+  - API `GET /notifications?unread=`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`. Web: chuông có badge + aria-live, trang thông báo cho cả 3 vai trò.
+  - Booking (booking-realtime): `afterConfirmed` publish sự kiện và lên lịch `mark-no-show` (`noshow-{id}`, `endAt + 30'`, conditional `CONFIRMED→NO_SHOW`, chạy sớm thì `moveToDelayed`). `BookingJobs.cancelMarkNoShow` để Phase 6 gọi khi huỷ. Helper `lockPatient` dùng chung cho hold và settlement.
+  - Biến mới `CLINIC_ADDRESS` (địa điểm trong `.ics` và email).
+  - Quyết định sau review:
+    - Notification có `dedupeKey @unique` (migration `notification_dedupe_key`): job chạy lại không tạo thông báo trùng. `markRead` dùng conditional update.
+    - Job `generate-slots` hằng ngày quét no-show bị lỡ (lỗi không làm hỏng việc sinh slot). Nhắc 24h bị bỏ nếu đã vào khung 2h.
+    - Huỷ hold chưa thanh toán không gửi thông báo; `appointment-cancelled` chỉ dành cho lịch `CONFIRMED` (Phase 6).
+    - **Hoãn sang Phase 7:** nếu Redis lỗi ngay sau commit thì sự kiện `appointment-confirmed` mất (không email/nhắc lịch); cần outbox trong transaction. Hoàn tiền một phần lần 2 trên cùng payment sẽ bị dedupe thông báo.
+  - **Phase 6 phải có check-in của bác sĩ**, vì từ giờ lịch `CONFIRMED` không check-in sẽ tự thành `NO_SHOW`.

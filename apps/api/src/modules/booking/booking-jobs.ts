@@ -5,6 +5,8 @@ import {
   BookingJob,
   type ExpireHoldJobData,
   expireHoldJobId,
+  type MarkNoShowJobData,
+  noShowJobId,
   QueueName,
 } from '../../infra/queue/queue.constants';
 
@@ -34,6 +36,32 @@ export class BookingJobs {
     } catch (err) {
       this.logger.warn(
         `Could not remove expire job of ${appointmentId}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Idempotent (jobId derived from the appointment id): calling it twice keeps one job. The
+   * processor re-checks status and time, so a job that outlives a cancellation does nothing.
+   */
+  async scheduleMarkNoShow(appointmentId: string, delayMs: number): Promise<void> {
+    const data: MarkNoShowJobData = { appointmentId };
+    await this.queue.add(BookingJob.MARK_NO_SHOW, data, {
+      jobId: noShowJobId(appointmentId),
+      delay: Math.max(0, delayMs),
+    });
+  }
+
+  /**
+   * For cancellation / rescheduling of a CONFIRMED appointment (Phase 6). Best effort, never
+   * throws: a job that is already running re-reads the appointment and skips non-CONFIRMED ones.
+   */
+  async cancelMarkNoShow(appointmentId: string): Promise<void> {
+    try {
+      await this.queue.remove(noShowJobId(appointmentId));
+    } catch (err) {
+      this.logger.warn(
+        `Could not remove no-show job of ${appointmentId}: ${(err as Error).message}`,
       );
     }
   }

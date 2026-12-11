@@ -12,7 +12,7 @@ import { Clock } from '../slots/clock';
 import { patientHoldValue, releaseHoldIfOwner, slotHoldKey } from '../slots/slot-hold';
 import { bookingWindow } from '../slots/slot-view';
 import { generateAppointmentCode, newAppointmentId } from './booking-ids';
-import { expirePendingPayments, lockPaymentsOf } from './booking-locks';
+import { expirePendingPayments, lockPatient, lockPaymentsOf } from './booking-locks';
 import { HoldSideEffects, type HoldRef } from './hold-side-effects';
 import { isUniqueViolation } from './prisma-errors';
 
@@ -281,7 +281,7 @@ export class HoldService {
     const { slot, now } = input;
     // Serialises this patient's holds, so "one hold per patient" holds even for parallel requests
     // (only hold transactions create PENDING_PAYMENT appointments for a patient).
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hold:${input.patientId}`}, 0))`;
+    await lockPatient(tx, input.patientId);
 
     // Candidates: the patient's previous hold(s), and holds of this slot past holdExpiresAt +
     // GRACE (housekeeping for a missed expire job).

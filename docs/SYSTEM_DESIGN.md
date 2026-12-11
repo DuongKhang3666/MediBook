@@ -984,6 +984,9 @@ interface PaymentProviderAdapter {
 - **Luôn đọc lại trạng thái hiện tại** trước khi hành động (job có thể chạy trễ, chạy lặp, hoặc chạy khi lịch đã bị huỷ).
 - Cấu hình mặc định `attempts: 5`, `backoff: { type: 'exponential', delay: 5000 }`, `removeOnComplete: 1000`, `removeOnFail: false`.
 - Huỷ hoặc dời lịch thì `queue.remove(jobId)` cho các job nhắc lịch.
+- Notification in-app có `dedupeKey @unique` (`{fact}:{entityId}:{userId}`): job domain-event hoặc reminder chạy lại không tạo bản ghi hay push trùng. Email đã idempotent nhờ jobId.
+- Job chạy sớm (lệch đồng hồ, slot bị dời) thì `job.moveToDelayed(dueAt, token)` rồi ném `DelayedError`, không tốn lượt thử (`mark-no-show`).
+- Lưới an toàn: job `generate-slots` hằng ngày gọi `sweepOverdueNoShows` cho lịch `CONFIRMED` đã quá `endAt + 30'` mà job no-show bị lỡ. Nhắc lịch 24h bị bỏ qua nếu khung 2h đã bắt đầu (worker chết lâu rồi chạy lại).
 - Bull Board ở `/admin/queues`, chỉ Admin vào được.
 - **Triển khai:** worker chạy process riêng (`node dist/worker.js`). Ở bản demo một instance có thể bật `RUN_WORKER_IN_API=true` để API và worker chạy chung một process cho tiết kiệm.
 

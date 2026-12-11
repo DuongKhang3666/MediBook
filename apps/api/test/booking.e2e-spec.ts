@@ -18,7 +18,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { PrismaService } from '../src/infra/prisma/prisma.service';
-import { expireHoldJobId, QueueName } from '../src/infra/queue/queue.constants';
+import { expireHoldJobId, noShowJobId, QueueName } from '../src/infra/queue/queue.constants';
 import { REDIS } from '../src/infra/redis/redis.module';
 import { TokenService } from '../src/modules/auth/token.service';
 import { AppointmentLifecycleService } from '../src/modules/booking/appointment-lifecycle.service';
@@ -588,6 +588,50 @@ describe('Booking (e2e)', () => {
     });
   });
 
+  describe('mark-no-show', () => {
+    it('CONFIRMED -> NO_SHOW only after endAt + 30 min; idempotent; skips checked-in', async () => {
+      const [p, q] = [patients[90]!, patients[91]!];
+      const confirmHeld = async (patient: TestUser) => {
+        const slot = await newSlot();
+        const id = (await hold(patient, slot.id).expect(201)).body.data.appointmentId as string;
+        expect(await prisma.$transaction((tx) => lifecycle.confirmInTx(tx, id))).toBe('CONFIRMED');
+        return { id, slot };
+      };
+      const a = await confirmHeld(p);
+      const b = await confirmHeld(q);
+      const notDue = await lifecycle.markNoShow(a.id);
+      expect(notDue).toEqual({
+        outcome: 'NOT_DUE',
+        dueAt: new Date(a.slot.endAt.getTime() + 30 * 60_000),
+      });
+
+      // Move both slots into the past (unique start minutes, 40 min after their end).
+      const minuteNow = Math.floor(Date.now() / 60_000) * 60_000;
+      for (const [i, { slot }] of [a, b].entries()) {
+        const startAt = new Date(minuteNow - (70 + i) * 60_000);
+        await prisma.slot.update({
+          where: { id: slot.id },
+          data: { startAt, endAt: new Date(startAt.getTime() + 30 * 60_000) },
+        });
+      }
+      await prisma.appointment.update({ where: { id: b.id }, data: { status: 'CHECKED_IN' } });
+
+      const patientSocket = connect('/notifications', { token: p.token });
+      await nextEvent(patientSocket, 'connect');
+      const updated = nextEvent<unknown>(patientSocket, 'appointment:updated');
+      expect(await lifecycle.markNoShow(a.id)).toEqual({ outcome: 'NO_SHOW' });
+      expect(await updated).toEqual({ appointmentId: a.id, status: 'NO_SHOW' });
+      expect((await prisma.appointment.findUniqueOrThrow({ where: { id: a.id } })).status).toBe(
+        'NO_SHOW',
+      );
+      expect(await lifecycle.markNoShow(a.id)).toEqual({ outcome: 'NOOP' });
+      expect(await lifecycle.markNoShow(b.id)).toEqual({ outcome: 'NOOP' });
+      expect((await prisma.appointment.findUniqueOrThrow({ where: { id: b.id } })).status).toBe(
+        'CHECKED_IN',
+      );
+    });
+  });
+
   describe('confirmInTx (layer 3)', () => {
     const confirm = (id: string) => prisma.$transaction((tx) => lifecycle.confirmInTx(tx, id));
 
@@ -618,6 +662,13 @@ describe('Booking (e2e)', () => {
       });
       expect(await redis.get(slotHoldKey(slot.id))).toBeNull();
       expect(await queue.getJob(expireHoldJobId(id))).toBeUndefined();
+      // mark-no-show is scheduled at endAt + 30 min, once (afterConfirmed is safe to call twice).
+      await lifecycle.afterConfirmed(id);
+      const noShow = await queue.getJob(noShowJobId(id));
+      expect(noShow?.name).toBe('mark-no-show');
+      expect(noShow?.id).toBe(`noshow-${id}`);
+      const dueAt = slot.endAt.getTime() + 30 * 60_000;
+      expect(Math.abs(noShow!.timestamp + (noShow!.opts.delay ?? 0) - dueAt)).toBeLessThan(10_000);
       // A booked slot cannot be held or released any more.
       expect((await hold(patients[61]!, slot.id)).body.error.code).toBe('SLOT_NOT_AVAILABLE');
       expect((await release(p, id)).body.error.code).toBe('APPOINTMENT_NOT_CANCELLABLE');

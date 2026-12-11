@@ -41,7 +41,21 @@ export const BookingJob = {
   REGENERATE_DOCTOR_SLOTS: 'regenerate-doctor-slots',
   /** Delayed HOLD_TTL + GRACE after a hold: PENDING_PAYMENT -> EXPIRED if still unpaid. */
   EXPIRE_HOLD: 'expire-hold',
+  /** Delayed to slot.endAt + NO_SHOW_GRACE_MS after confirmation: CONFIRMED -> NO_SHOW. */
+  MARK_NO_SHOW: 'mark-no-show',
 } as const;
+
+export interface MarkNoShowJobData {
+  appointmentId: string;
+}
+
+/** An appointment still CONFIRMED this long after its slot ended becomes NO_SHOW (SYSTEM_DESIGN 9.1). */
+export const NO_SHOW_GRACE_MS = 30 * 60_000;
+
+/** `noshow-{appointmentId}` (SYSTEM_DESIGN 9.1). */
+export function noShowJobId(appointmentId: string): string {
+  return jobId('noshow', appointmentId);
+}
 
 export interface RegenerateDoctorSlotsJobData {
   doctorId: string;

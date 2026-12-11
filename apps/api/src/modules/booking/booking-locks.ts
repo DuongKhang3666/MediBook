@@ -11,6 +11,15 @@ type Tx = Prisma.TransactionClient;
  * `lockPaymentsOf` BEFORE the conditional Appointment update, and take Slot locks last.
  */
 
+/**
+ * Per-patient advisory lock (transaction-scoped). Serialises everything that creates or settles
+ * a patient's holds: the hold transaction and the payments module's settlement path. Both must
+ * use this helper so the key derivation stays identical.
+ */
+export async function lockPatient(tx: Tx, patientId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hold:${patientId}`}, 0))`;
+}
+
 /** `SELECT ... FOR UPDATE` on every payment of these appointments (ordered, to avoid deadlocks). */
 export async function lockPaymentsOf(tx: Tx, appointmentIds: readonly string[]): Promise<void> {
   if (appointmentIds.length === 0) return;

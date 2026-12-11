@@ -102,6 +102,16 @@ describe('AppointmentNotificationsHandler', () => {
     expect(emails.enqueue).not.toHaveBeenCalled();
   });
 
+  it('skips a stale 24h reminder once the 2h window has begun', async () => {
+    const { handler, emails, notifications } = setup();
+    await handler.remind(
+      { appointmentId: 'a1', kind: '24h' },
+      new Date(START.getTime() - 3600_000),
+    );
+    expect(emails.enqueue).not.toHaveBeenCalled();
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
   it('on cancel: removes reminder jobs and mentions the refund', async () => {
     const { handler, prisma, queue, emails } = setup(AppointmentStatus.CANCELLED);
     prisma.payment.aggregate.mockResolvedValue({ _sum: { amount: 200000 } });

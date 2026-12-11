@@ -1,9 +1,10 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import { type Job } from 'bullmq';
+import { DelayedError, type Job } from 'bullmq';
 import {
   BookingJob,
   type ExpireHoldJobData,
+  type MarkNoShowJobData,
   QueueName,
   type RegenerateDoctorSlotsJobData,
 } from '../../infra/queue/queue.constants';
@@ -13,7 +14,6 @@ import { SlotGenerationService } from './slot-generation.service';
 /**
  * The single consumer of the `booking` queue, dispatching by job name (a second
  * @Processor('booking') class would be a competing worker that takes jobs it does not know).
- * TODO(phase-5): `mark-no-show`.
  * Handlers re-read current state from the DB and are idempotent (SYSTEM_DESIGN 9.2).
  */
 @Processor(QueueName.BOOKING)
@@ -27,10 +27,18 @@ export class BookingQueueProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job): Promise<unknown> {
+  async process(job: Job, token?: string): Promise<unknown> {
     switch (job.name) {
-      case BookingJob.GENERATE_SLOTS:
-        return this.generation.generateForAllDoctors();
+      case BookingJob.GENERATE_SLOTS: {
+        const result = await this.generation.generateForAllDoctors();
+        // Safety net for no-show jobs that were never enqueued; never fails slot generation.
+        await this.lifecycle
+          .sweepOverdueNoShows()
+          .catch((err: unknown) =>
+            this.logger.error('No-show sweep failed', err instanceof Error ? err : String(err)),
+          );
+        return result;
+      }
       case BookingJob.REGENERATE_DOCTOR_SLOTS: {
         const { doctorId } = (job as Job<RegenerateDoctorSlotsJobData>).data;
         if (typeof doctorId !== 'string' || !doctorId) {
@@ -49,6 +57,20 @@ export class BookingQueueProcessor extends WorkerHost {
         // Ran before holdExpiresAt (clock skew between hosts): throw so BullMQ retries later.
         if (outcome === 'NOT_DUE') throw new Error(`Hold ${appointmentId} is not due yet`);
         return outcome;
+      }
+      case BookingJob.MARK_NO_SHOW: {
+        const { appointmentId } = (job as Job<MarkNoShowJobData>).data;
+        if (typeof appointmentId !== 'string' || !appointmentId) {
+          this.logger.warn(`Job ${job.id ?? '-'} has no appointmentId; skipped`);
+          return undefined;
+        }
+        const result = await this.lifecycle.markNoShow(appointmentId);
+        if (result.outcome !== 'NOT_DUE') return result.outcome;
+        // Ran early (clock skew between hosts): park the job until it is due instead of burning
+        // retry attempts. Without a lock token, fall back to a normal retry.
+        if (!token) throw new Error(`No-show of ${appointmentId} is not due yet`);
+        await job.moveToDelayed(result.dueAt.getTime(), token);
+        throw new DelayedError();
       }
       default:
         this.logger.warn(`Unknown job "${job.name}" (${job.id ?? '-'})`);

@@ -1,12 +1,16 @@
 import { Prisma } from '@prisma/client';
 import { type PrismaService } from '../../infra/prisma/prisma.service';
+import { type NotificationEventsProducer } from '../notifications/notification-events';
 import { type RealtimeEmitter } from '../realtime/realtime-emitter';
 import { type Clock } from '../slots/clock';
 import { AppointmentLifecycleService } from './appointment-lifecycle.service';
+import { type BookingJobs } from './booking-jobs';
 import { type HoldSideEffects } from './hold-side-effects';
 
 const NOW = new Date('2026-12-15T02:00:00.000Z');
 const SLOT = { id: 's1', doctorId: 'd1', startAt: new Date('2026-12-16T02:00:00.000Z') };
+const SLOT_END = new Date('2026-12-16T02:30:00.000Z');
+const MIN = 60_000;
 
 function p2002(): Prisma.PrismaClientKnownRequestError {
   return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -57,13 +61,17 @@ function makeService(prisma: Partial<Record<string, unknown>> = {}) {
   };
   const emitter = { appointmentUpdated: jest.fn(), doctorAppointmentNew: jest.fn() };
   const clock = { now: () => new Date(NOW) };
+  const jobs = { scheduleMarkNoShow: jest.fn().mockResolvedValue(undefined) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
   const service = new AppointmentLifecycleService(
     prisma as unknown as PrismaService,
     clock as Clock,
     effects as unknown as HoldSideEffects,
     emitter as unknown as RealtimeEmitter,
+    jobs as unknown as BookingJobs,
+    notifications as unknown as NotificationEventsProducer,
   );
-  return { service, effects, emitter };
+  return { service, effects, emitter, jobs, notifications };
 }
 
 describe('AppointmentLifecycleService.confirmInTx', () => {
@@ -141,7 +149,33 @@ describe('AppointmentLifecycleService.afterConfirmed', () => {
     status,
     doctorId: 'd1',
     patient: { userId: 'u1' },
-    slot: SLOT,
+    slot: { ...SLOT, endAt: SLOT_END },
+  });
+
+  it('publishes APPOINTMENT_CONFIRMED and schedules mark-no-show at endAt + 30 min', async () => {
+    const prisma = { appointment: { findUnique: jest.fn().mockResolvedValue(row('CONFIRMED')) } };
+    const { service, jobs, notifications } = makeService(prisma);
+    await service.afterConfirmed('a1');
+    expect(notifications.publish).toHaveBeenCalledTimes(1);
+    expect(notifications.publish).toHaveBeenCalledWith({
+      event: 'appointment-confirmed',
+      appointmentId: 'a1',
+    });
+    expect(jobs.scheduleMarkNoShow).toHaveBeenCalledTimes(1);
+    expect(jobs.scheduleMarkNoShow).toHaveBeenCalledWith(
+      'a1',
+      SLOT_END.getTime() + 30 * MIN - NOW.getTime(),
+    );
+  });
+
+  it('still publishes and schedules when the realtime effects fail, and never throws', async () => {
+    const prisma = { appointment: { findUnique: jest.fn().mockResolvedValue(row('CONFIRMED')) } };
+    const { service, effects, jobs, notifications } = makeService(prisma);
+    effects.afterBooked.mockRejectedValueOnce(new Error('redis down'));
+    jobs.scheduleMarkNoShow.mockRejectedValueOnce(new Error('queue down'));
+    await expect(service.afterConfirmed('a1')).resolves.toBeUndefined();
+    expect(notifications.publish).toHaveBeenCalledTimes(1);
+    expect(jobs.scheduleMarkNoShow).toHaveBeenCalledTimes(1);
   });
 
   it('releases the hold, emits slot:booked and notifies patient and doctor', async () => {
@@ -165,12 +199,80 @@ describe('AppointmentLifecycleService.afterConfirmed', () => {
 
   it('does nothing unless the appointment is CONFIRMED and never throws', async () => {
     const prisma = { appointment: { findUnique: jest.fn().mockResolvedValue(row('CANCELLED')) } };
-    const { service, effects } = makeService(prisma);
+    const { service, effects, jobs, notifications } = makeService(prisma);
     await service.afterConfirmed('a1');
     expect(effects.afterBooked).not.toHaveBeenCalled();
 
     prisma.appointment.findUnique.mockRejectedValueOnce(new Error('db down'));
     await expect(service.afterConfirmed('a1')).resolves.toBeUndefined();
+    expect(notifications.publish).not.toHaveBeenCalled();
+    expect(jobs.scheduleMarkNoShow).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppointmentLifecycleService.markNoShow', () => {
+  function setup(appt: { status: string; endAt: Date } | null, updated = 1) {
+    const prisma = {
+      appointment: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue(
+            appt && { status: appt.status, patient: { userId: 'u1' }, slot: { endAt: appt.endAt } },
+          ),
+        updateMany: jest.fn().mockResolvedValue({ count: updated }),
+      },
+    };
+    return { ...makeService(prisma), prisma };
+  }
+  const ended = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * MIN);
+
+  it('turns CONFIRMED into NO_SHOW with a conditional update and tells the patient', async () => {
+    const { service, prisma, emitter } = setup({ status: 'CONFIRMED', endAt: ended(31) });
+    await expect(service.markNoShow('a1')).resolves.toEqual({ outcome: 'NO_SHOW' });
+    expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'a1',
+        status: 'CONFIRMED',
+        slot: { endAt: { lte: new Date(NOW.getTime() - 30 * MIN) } },
+      },
+      data: { status: 'NO_SHOW' },
+    });
+    expect(emitter.appointmentUpdated).toHaveBeenCalledWith('u1', {
+      appointmentId: 'a1',
+      status: 'NO_SHOW',
+    });
+  });
+
+  it.each(['CANCELLED', 'COMPLETED', 'CHECKED_IN', 'NO_SHOW', 'PENDING_PAYMENT', 'EXPIRED'])(
+    'skips a %s appointment',
+    async (status) => {
+      const { service, prisma, emitter } = setup({ status, endAt: ended(60) });
+      await expect(service.markNoShow('a1')).resolves.toEqual({ outcome: 'NOOP' });
+      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      expect(emitter.appointmentUpdated).not.toHaveBeenCalled();
+    },
+  );
+
+  it('skips a missing appointment', async () => {
+    const { service, prisma } = setup(null);
+    await expect(service.markNoShow('a1')).resolves.toEqual({ outcome: 'NOOP' });
+    expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('reports NOT_DUE with the due time before endAt + 30 min', async () => {
+    const endAt = ended(29);
+    const { service, prisma } = setup({ status: 'CONFIRMED', endAt });
+    await expect(service.markNoShow('a1')).resolves.toEqual({
+      outcome: 'NOT_DUE',
+      dueAt: new Date(endAt.getTime() + 30 * MIN),
+    });
+    expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not emit when a concurrent check-in or cancellation won (idempotent re-run)', async () => {
+    const { service, emitter } = setup({ status: 'CONFIRMED', endAt: ended(45) }, 0);
+    await expect(service.markNoShow('a1')).resolves.toEqual({ outcome: 'NOOP' });
+    expect(emitter.appointmentUpdated).not.toHaveBeenCalled();
   });
 });
 

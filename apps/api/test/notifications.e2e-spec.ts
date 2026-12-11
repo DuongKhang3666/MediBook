@@ -26,11 +26,13 @@ describe('Notifications (e2e)', () => {
 
   async function notify(userId: string, title: string): Promise<string> {
     const n = await service.create(userId, {
+      dedupeKey: `e2e:${title}:${Date.now()}:${Math.random()}`,
       type: NotificationType.SYSTEM,
       title,
       body: 'Nội dung thử',
       data: { appointmentId: 'appt-x' },
     });
+    if (!n) throw new Error('notification was deduplicated');
     created.push(n.id);
     return n.id;
   }
@@ -126,5 +128,23 @@ describe('Notifications (e2e)', () => {
       .set(auth(doctor.token))
       .expect(200);
     expect(doc.body.data.count).toBeGreaterThan(0);
+  });
+  it('stores a notification once per dedupe key and user, and does not re-emit', async () => {
+    const input = {
+      dedupeKey: `e2e-dedupe:${Date.now()}`,
+      type: NotificationType.SYSTEM,
+      title: 'Trùng',
+      body: 'Nội dung thử',
+    };
+    const first = await service.create(patient.id, input);
+    const second = await service.create(patient.id, input);
+    const forDoctor = await service.create(doctor.id, input);
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    expect(forDoctor).not.toBeNull();
+    created.push(first!.id, forDoctor!.id);
+    expect(
+      await ctx.prisma.notification.count({ where: { userId: patient.id, title: 'Trùng' } }),
+    ).toBe(1);
   });
 });

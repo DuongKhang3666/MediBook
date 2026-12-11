@@ -12,6 +12,11 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { RealtimeEmitter } from '../realtime/realtime-emitter';
 
 export interface NewNotification {
+  /**
+   * Stable per fact (e.g. `appt-confirmed:{appointmentId}`); stored per user, so a retried job
+   * never creates a second row or a second push.
+   */
+  dedupeKey: string;
   type: NotificationType;
   title: string;
   body: string;
@@ -39,20 +44,29 @@ export class NotificationsService {
     private readonly realtime: RealtimeEmitter,
   ) {}
 
-  /** Stores the notification and emits `notification:new` (best effort) to the user's room. */
-  async create(userId: string, input: NewNotification): Promise<Notification> {
-    const row = await this.prisma.notification.create({
-      data: {
-        userId,
-        type: input.type,
-        title: input.title,
-        body: input.body,
-        data: input.data ?? Prisma.JsonNull,
-      },
-    });
-    const dto = toNotificationDto(row);
-    this.realtime.notificationNew(userId, dto);
-    return dto;
+  /**
+   * Stores the notification and emits `notification:new` (best effort) to the user's room.
+   * Returns null, without emitting, when the same `dedupeKey` was already stored for this user.
+   */
+  async create(userId: string, input: NewNotification): Promise<Notification | null> {
+    try {
+      const row = await this.prisma.notification.create({
+        data: {
+          userId,
+          dedupeKey: `${input.dedupeKey}:${userId}`,
+          type: input.type,
+          title: input.title,
+          body: input.body,
+          data: input.data ?? Prisma.JsonNull,
+        },
+      });
+      const dto = toNotificationDto(row);
+      this.realtime.notificationNew(userId, dto);
+      return dto;
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return null;
+      throw err;
+    }
   }
 
   async list(
@@ -82,16 +96,15 @@ export class NotificationsService {
     return this.prisma.notification.count({ where: { userId, readAt: null } });
   }
 
-  /** Idempotent; another user's id is a 404 (no existence leak). */
+  /** Idempotent conditional update; another user's id is a 404 (no existence leak). */
   async markRead(userId: string, id: string): Promise<Notification> {
-    const row = await this.prisma.notification.findFirst({ where: { id, userId } });
-    if (!row) throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND);
-    if (row.readAt) return toNotificationDto(row);
-    const updated = await this.prisma.notification.update({
-      where: { id },
+    await this.prisma.notification.updateMany({
+      where: { id, userId, readAt: null },
       data: { readAt: new Date() },
     });
-    return toNotificationDto(updated);
+    const row = await this.prisma.notification.findFirst({ where: { id, userId } });
+    if (!row) throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND);
+    return toNotificationDto(row);
   }
 
   async markAllRead(userId: string): Promise<number> {

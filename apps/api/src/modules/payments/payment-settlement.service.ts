@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AppointmentStatus, PaymentProvider, PaymentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AppointmentLifecycleService } from '../booking/appointment-lifecycle.service';
+import { lockPatient } from '../booking/booking-locks';
 import { DomainEvent, NotificationEventsProducer } from '../notifications/notification-events';
 import { RealtimeEmitter } from '../realtime/realtime-emitter';
 import { Clock } from '../slots/clock';
@@ -14,12 +15,6 @@ export const PAYMENT_TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
 /** Why a paid payment is being refunded (stored in Payment.failureReason). */
 export type RefundReason =
   'SLOT_CONFLICT' | 'SLOT_IN_PAST' | 'DUPLICATE_PAYMENT' | 'APPOINTMENT_OVERLAP';
-
-/**
- * Same key derivation as the hold path's per-patient lock (booking/hold.service.ts, not exported):
- * `pg_advisory_xact_lock(hashtextextended('hold:' || patientId, 0))`. Keep the two in sync.
- */
-const patientLockKey = (patientId: string): string => `hold:${patientId}`;
 
 /**
  * A gateway result for one payment, from an IPN/webhook or from reconciliation:
@@ -184,8 +179,7 @@ export class PaymentSettlementService {
         select: { appointment: { select: { patientId: true } } },
       });
       if (owner) {
-        const key = patientLockKey(owner.appointment.patientId);
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        await lockPatient(tx, owner.appointment.patientId);
       }
     }
     const rows = await tx.$queryRaw<LockedPayment[]>`

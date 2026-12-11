@@ -334,6 +334,8 @@ model Notification {
   title     String
   body      String
   data      Json?
+  /// `{fact}:{entityId}:{userId}`; makes retried notification jobs idempotent.
+  dedupeKey String?          @unique
   readAt    DateTime?
   createdAt DateTime         @default(now())
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)

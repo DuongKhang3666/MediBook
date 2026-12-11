@@ -100,12 +100,14 @@ export class AppointmentNotificationsHandler {
     const doctorName = this.doctorName(a);
 
     await this.notifications.create(a.patient.user.id, {
+      dedupeKey: `appt-confirmed:${a.id}`,
       type: NotificationType.APPOINTMENT_CONFIRMED,
       title: 'Lịch hẹn đã được xác nhận',
       body: `Lịch khám với ${doctorName} lúc ${when} (mã ${a.code}) đã được xác nhận.`,
       data: { appointmentId },
     });
     await this.notifications.create(a.doctor.user.id, {
+      dedupeKey: `appt-confirmed:${a.id}`,
       type: NotificationType.APPOINTMENT_CONFIRMED,
       title: 'Có lịch hẹn mới',
       body: `Bạn có lịch khám mới lúc ${when} (mã ${a.code}).`,
@@ -170,6 +172,7 @@ export class AppointmentNotificationsHandler {
         : null;
 
     await this.notifications.create(a.patient.user.id, {
+      dedupeKey: `appt-cancelled:${a.id}`,
       type: NotificationType.APPOINTMENT_CANCELLED,
       title: 'Lịch hẹn đã bị huỷ',
       body: `Lịch khám với ${doctorName} lúc ${when} (mã ${a.code}) đã bị huỷ.${refundText ? ` ${refundText}` : ''}`,
@@ -177,6 +180,7 @@ export class AppointmentNotificationsHandler {
     });
     if (a.cancelledById !== a.doctor.user.id) {
       await this.notifications.create(a.doctor.user.id, {
+        dedupeKey: `appt-cancelled:${a.id}`,
         type: NotificationType.APPOINTMENT_CANCELLED,
         title: 'Lịch hẹn đã bị huỷ',
         body: `Lịch khám lúc ${when} (mã ${a.code}) đã bị huỷ.`,
@@ -214,6 +218,7 @@ export class AppointmentNotificationsHandler {
 
     if (reason === 'DUPLICATE_PAYMENT') {
       await this.notifications.create(userId, {
+        dedupeKey: `refund-requested:${paymentId}`,
         type: NotificationType.PAYMENT_REFUNDED,
         title: 'Phát hiện thanh toán trùng',
         body: `Lịch hẹn ${a.code} đã được thanh toán trước đó. Khoản ${formatVnd(p.amount)} trả thêm sẽ được hoàn lại.`,
@@ -228,6 +233,7 @@ export class AppointmentNotificationsHandler {
     const when = this.formatStart(a.slot.startAt);
     const doctorName = this.doctorName(a);
     await this.notifications.create(userId, {
+      dedupeKey: `refund-requested:${paymentId}`,
       type: NotificationType.SYSTEM,
       title: 'Không thể xác nhận lịch hẹn',
       body: `Rất tiếc, lịch khám lúc ${when} không thể xác nhận vì ${reasonText}. Số tiền ${formatVnd(p.amount)} sẽ được hoàn lại.`,
@@ -271,6 +277,7 @@ export class AppointmentNotificationsHandler {
     const amount = p.refundedAmount > 0 ? p.refundedAmount : p.amount;
     const user = p.appointment.patient.user;
     await this.notifications.create(user.id, {
+      dedupeKey: `payment-refunded:${paymentId}`,
       type: NotificationType.PAYMENT_REFUNDED,
       title: 'Đã hoàn tiền',
       body: `Đã hoàn ${formatVnd(amount)} cho lịch hẹn ${p.appointment.code}.`,
@@ -295,10 +302,14 @@ export class AppointmentNotificationsHandler {
   async remind(data: ReminderJobData, now: Date = new Date()): Promise<void> {
     const a = await this.loadAppointment(data.appointmentId);
     if (!a || a.status !== AppointmentStatus.CONFIRMED || a.slot.startAt <= now) return;
+    // Stale reminder (worker was down): the 24h one is skipped once the 2h window has begun.
+    const untilStart = a.slot.startAt.getTime() - now.getTime();
+    if (data.kind === '24h' && untilStart <= REMINDER_OFFSET_MS['2h']) return;
     const when = this.formatStart(a.slot.startAt);
     const doctorName = this.doctorName(a);
     const hours = data.kind === '24h' ? 24 : 2;
     await this.notifications.create(a.patient.user.id, {
+      dedupeKey: `reminder-${data.kind}:${a.id}`,
       type: NotificationType.APPOINTMENT_REMINDER,
       title: hours === 24 ? 'Nhắc lịch khám ngày mai' : 'Sắp đến giờ khám',
       body: `Bạn có lịch khám với ${doctorName} lúc ${when} (mã ${a.code}).`,
