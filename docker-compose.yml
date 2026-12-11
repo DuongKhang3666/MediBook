@@ -56,7 +56,8 @@ services:
       timeout: 5s
       retries: 10
 
-  # Creates the private bucket once MinIO is up.
+  # Creates the private records bucket and the avatar bucket once MinIO is up. Avatars are
+  # readable by anyone (GetObject only: the bucket cannot be listed, so user ids do not leak).
   minio-init:
     image: pgsty/mc
     depends_on:
@@ -64,7 +65,10 @@ services:
     entrypoint: >
       sh -c "mc alias set local http://minio:9000 medibook medibook-secret &&
              mc mb --ignore-existing local/medibook-records &&
-             mc anonymous set none local/medibook-records"
+             mc anonymous set none local/medibook-records &&
+             mc mb --ignore-existing local/medibook-avatars &&
+             echo '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"*\"]},\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::medibook-avatars/*\"]}]}' > /tmp/avatars.json &&
+             mc anonymous set-json /tmp/avatars.json local/medibook-avatars"
 
   api:
     profiles: ['full']

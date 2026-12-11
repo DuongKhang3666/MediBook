@@ -45,7 +45,7 @@ export function Avatar({
     .join('')
     .toUpperCase();
   return url ? (
-    // Cloudinary loader arrives with uploads (Phase 5); plain img until then.
+    // Avatars come from the public MinIO/R2 bucket or Google; plain img avoids per-host config.
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={url}

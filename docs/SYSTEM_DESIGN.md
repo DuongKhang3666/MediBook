@@ -142,7 +142,7 @@ flowchart LR
   R[("Redis<br/>hold, BullMQ, pub/sub")]
   G["VNPay / MoMo / Stripe"]
   M["Resend / SMTP"]
-  C["Cloudinary / S3"]
+  C["S3 / R2 / MinIO"]
 
   U -->|HTTPS| W
   W -->|proxy REST| A
@@ -167,7 +167,7 @@ flowchart LR
 | PostgreSQL | Prisma ORM | Nguồn sự thật cho mọi dữ liệu nghiệp vụ |
 | Redis | ioredis | Hold (TTL), hàng đợi BullMQ, Socket.IO Redis adapter, rate limit, cache |
 | Thanh toán | VNPay sandbox (chính), MoMo test, Stripe test mode | Thu phí khám, hoàn tiền |
-| Lưu file | Cloudinary (avatar, public), S3/R2 (hồ sơ y tế, private) | Upload trực tiếp từ trình duyệt bằng chữ ký hoặc presigned URL |
+| Lưu file | S3 tương thích (R2 khi deploy, MinIO khi dev): bucket avatar đọc công khai, bucket hồ sơ y tế private | Upload trực tiếp từ trình duyệt bằng presigned URL. Ban đầu định dùng Cloudinary cho avatar; đã bỏ để demo chạy offline với một kho lưu trữ |
 | Email | Resend (prod) / Mailpit (dev) + React Email | Email giao dịch |
 
 ### 3.3 Nguyên tắc kiến trúc
@@ -1074,7 +1074,7 @@ Cách này không cần redirect OAuth phía server nên tránh được vấn �
 
 | Loại | Nơi lưu | Truy cập | Luồng |
 |---|---|---|---|
-| Avatar bác sĩ/người dùng | Cloudinary (public) | URL công khai, resize bằng transformation | FE xin chữ ký `POST /users/me/avatar/signature` → upload thẳng lên Cloudinary → `PATCH /users/me { avatarUrl }` (BE kiểm tra URL thuộc cloud của mình) |
+| Avatar bác sĩ/người dùng | Bucket `S3_AVATAR_BUCKET` (chỉ cho `GetObject` ẩn danh, không liệt kê được) | URL công khai `S3_AVATAR_PUBLIC_URL/{key}`, không resize | `POST /users/me/avatar/upload-url` (presigned PUT gắn Content-Type + Content-Length; chỉ JPG/PNG/WebP ≤ 2MB, không SVG) → PUT thẳng lên bucket → `PATCH /users/me/avatar { fileKey }`: BE chỉ nhận key `avatars/{userId}/…` do chính nó cấp, HEAD kiểm tra loại và kích thước thật (sai thì xoá object), rồi xoá ảnh cũ. Ảnh Google giữ nguyên, không bị xoá |
 | Hồ sơ y tế (PDF/JPG/PNG) | S3 hoặc Cloudflare R2, **bucket private** | Presigned GET, sống 5 phút | `POST /records/upload-url` (BE kiểm tra mime và kích thước ≤ 10MB, cấp presigned PUT cho key `records/{patientId}/{cuid}`) → FE PUT file → `POST /records` lưu metadata → khi xem gọi `GET /records/:id/download-url` |
 
 Hồ sơ y tế là dữ liệu nhạy cảm: **không bao giờ để public**, mọi lượt xem đều ghi `AuditLog(action: 'record.view')`.
@@ -1127,7 +1127,9 @@ Chi tiết triển khai:
 | POST | `/auth/accept-invite` | Public | Bác sĩ đặt mật khẩu lần đầu |
 | GET/PATCH | `/users/me` | Auth | |
 | PATCH | `/users/me/password` | Auth | |
-| POST | `/users/me/avatar/signature` | Auth | Chữ ký upload Cloudinary |
+| POST | `/users/me/avatar/upload-url` | Auth | Presigned PUT cho avatar (10/phút) |
+| PATCH · DELETE | `/users/me/avatar` | Auth | `{ fileKey }` đặt ảnh vừa tải; DELETE xoá ảnh |
+| GET · PUT | `/users/me/patient-profile` | PATIENT | Thông tin sức khoẻ (ngày sinh, giới tính, địa chỉ, BHYT, nhóm máu, dị ứng, người liên hệ khẩn cấp). PUT thay toàn bộ, `""` = xoá trường; ghi audit `patient-profile.update` (không lưu giá trị). Bác sĩ chỉ thấy tuổi, giới tính, dị ứng qua lịch hẹn chung |
 
 **Danh mục công khai**
 
@@ -1242,7 +1244,7 @@ app/
 - Dùng shadcn/ui (Button, Dialog, Calendar, Form, Table, Sheet, Toast qua Sonner) với tông màu xanh y tế, hỗ trợ dark mode.
 - Mobile-first: bệnh nhân chủ yếu đặt lịch trên điện thoại.
 - Accessibility: dùng phím để chọn slot được, có `aria-live` thông báo khi slot đổi trạng thái, độ tương phản đạt WCAG AA.
-- Ảnh hiển thị bằng `next/image` với Cloudinary loader.
+- Ảnh avatar hiển thị bằng `<img>` thường (URL từ bucket công khai hoặc Google), không qua `next/image`.
 
 ---
 
@@ -1383,15 +1385,14 @@ MOMO_REDIRECT_URL=http://localhost:3000/booking/result
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 
-CLOUDINARY_CLOUD_NAME=
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
 S3_ENDPOINT=                            # để trống nếu dùng AWS; điền endpoint R2 nếu dùng R2
 S3_REGION=
 S3_BUCKET=medibook-records
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
 S3_FORCE_PATH_STYLE=false                  # true cho MinIO khi dev
+S3_AVATAR_BUCKET=medibook-avatars          # bucket đọc công khai cho avatar
+S3_AVATAR_PUBLIC_URL=                      # URL trình duyệt tải avatar; trống thì tắt upload avatar
 BULL_BOARD_USER=admin
 BULL_BOARD_PASSWORD=                       # để trống thì không mount Bull Board
 
@@ -1407,7 +1408,6 @@ API_INTERNAL_URL=http://localhost:4000  # đích của rewrites (server-side)
 NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
-NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
 ```
 
 Biến môi trường được validate bằng Zod lúc khởi động. Thiếu biến bắt buộc thì app dừng ngay, không chạy tiếp với cấu hình sai.

@@ -65,9 +65,6 @@ export const envSchema = z.object({
   /** Bull Board (/api/v1/admin/queues) is mounted only when a password is set. */
   BULL_BOARD_USER: z.string().default('admin'),
   BULL_BOARD_PASSWORD: optional,
-  CLOUDINARY_CLOUD_NAME: optional,
-  CLOUDINARY_API_KEY: optional,
-  CLOUDINARY_API_SECRET: optional,
   S3_ENDPOINT: optional,
   S3_REGION: optional,
   S3_BUCKET: z.string().default('medibook-records'),
@@ -75,6 +72,13 @@ export const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: optional,
   /** MinIO (dev) needs path-style URLs; AWS S3 and R2 work with the default. */
   S3_FORCE_PATH_STYLE: z.stringbool().default(false),
+  /** Public-read bucket for avatars (same credentials and endpoint as S3_BUCKET). */
+  S3_AVATAR_BUCKET: z.string().default('medibook-avatars'),
+  /**
+   * Browser-facing base URL of the avatar bucket, e.g. http://localhost:9000/medibook-avatars
+   * (MinIO) or the bucket's r2.dev / custom domain. Avatar upload is off while it is empty.
+   */
+  S3_AVATAR_PUBLIC_URL: optional.pipe(z.url().optional()),
 
   MAIL_FROM: z.string().default('MediBook <no-reply@medibook.local>'),
   RESEND_API_KEY: optional,

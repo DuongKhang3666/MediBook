@@ -48,6 +48,14 @@ describe('loginSchema', () => {
 describe('updateMeSchema', () => {
   it('allows clearing the phone number', () => {
     expect(updateMeSchema.parse({ phone: null })).toEqual({ phone: null });
+    expect(updateMeSchema.parse({ phone: '' })).toEqual({ phone: null });
+  });
+
+  it('still validates a provided number and leaves an absent one out', () => {
+    expect(updateMeSchema.safeParse({ phone: '123' }).success).toBe(false);
+    expect(updateMeSchema.parse({ fullName: 'Nguyễn Văn A' })).toEqual({
+      fullName: 'Nguyễn Văn A',
+    });
   });
 });
 

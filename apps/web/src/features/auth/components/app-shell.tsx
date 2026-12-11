@@ -4,6 +4,7 @@ import type { Role } from '@medibook/shared';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
+import { Avatar } from '@/features/catalog/components/doctor-card';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useAuth } from '../auth-provider';
 import { ROLE_LABEL } from '../role-home';
@@ -19,6 +20,12 @@ const NOTIFICATIONS_PATH: Record<Role, string> = {
   PATIENT: '/me/notifications',
   DOCTOR: '/doctor/notifications',
   ADMIN: '/admin/notifications',
+};
+
+const ACCOUNT_PATH: Record<Role, string> = {
+  PATIENT: '/me/profile',
+  DOCTOR: '/doctor/account',
+  ADMIN: '/admin/account',
 };
 
 /** Signed-in layout shared by the patient, doctor and admin areas. */
@@ -82,9 +89,18 @@ function ShellHeader({ nav }: { nav: readonly NavItem[] }) {
         <div className="ml-auto flex items-center gap-3 text-sm">
           {user ? <NotificationBell href={NOTIFICATIONS_PATH[user.role]} /> : null}
           {user ? (
-            <span className="hidden text-slate-600 sm:inline">
-              {user.fullName} · <span className="text-slate-400">{ROLE_LABEL[user.role]}</span>
-            </span>
+            <Link
+              href={ACCOUNT_PATH[user.role]}
+              aria-current={pathname === ACCOUNT_PATH[user.role] ? 'page' : undefined}
+              title="Tài khoản"
+              className="flex items-center gap-2 text-slate-600 hover:text-slate-900"
+            >
+              <Avatar name={user.fullName} url={user.avatarUrl} size={28} />
+              <span className="hidden sm:inline">
+                {user.fullName} · <span className="text-slate-400">{ROLE_LABEL[user.role]}</span>
+              </span>
+              <span className="sr-only sm:hidden">Tài khoản</span>
+            </Link>
           ) : null}
           <button
             type="button"

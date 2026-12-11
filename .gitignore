@@ -19,6 +19,7 @@ Thumbs.db
 playwright-report/
 test-results/
 .next-e2e/
+.next-preview/
 test-results/
 
 .claude/settings.local.json

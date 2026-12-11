@@ -154,6 +154,7 @@ Ký hiệu chủ sở hữu theo CLAUDE.md: **Main** = session chính, **BR** = 
 - Thiết kế ghi Cloudinary, nhưng demo chạy local nên **khuyến nghị dùng lại MinIO** thay vì đăng ký Cloudinary: bucket `medibook-avatars` đọc công khai (tạo trong `minio-init`), API `POST /users/me/avatar/upload-url` (presigned PUT, chỉ `image/jpeg|png|webp`, ≤ 2MB) và `PATCH /users/me/avatar { key }` (HEAD kiểm tra như hồ sơ y tế).
 - Khi đó **xoá** `CLOUDINARY_*` khỏi `env.ts`, `.env.example` (cả web), và sửa SYSTEM_DESIGN 11 / 12.2.
 - FE: chọn ảnh ở trang tài khoản; `doctor-card.tsx` đang dùng `<img>` (có eslint-disable) thì giữ hoặc chuyển `next/image` với `remotePatterns` cho `localhost:9000`.
+- **Ghi chú 2026-12-11 (session 3, P1-1..P1-3):** đã làm. Trang tài khoản dùng chung `features/account` (`/me/profile`, `/doctor/account`, `/admin/account`; tên + ảnh trên header là link tới đó). Đổi mật khẩu xong FE tự đăng nhập lại bằng mật khẩu mới (API đã thu hồi mọi phiên), lỗi thì đăng xuất. `updateMeSchema` nhận `phone: ""` = xoá. Avatar: biến `S3_AVATAR_BUCKET`, `S3_AVATAR_PUBLIC_URL`; `minio-init` tạo bucket với policy chỉ `GetObject` (policy `download` của MinIO cho liệt kê bucket, lộ userId). Hồ sơ sức khoẻ có audit log, không có endpoint riêng cho bác sĩ. Với P1-8: `S3_AVATAR_PUBLIC_URL` đã là URL phía trình duyệt, chỉ cần thêm phần presigned URL.
 
 #### P1-4. Trang chủ và header công khai (Main)
 - Trang chủ: ô tìm kiếm (đẩy sang `/doctors?q=`), lưới chuyên khoa (từ `GET /specialties`, link `/doctors?specialty=`), 4–6 bác sĩ nổi bật (sắp theo `ratingAvg`). Dùng Server Component, fetch giống `features/catalog/server.ts`.
@@ -255,9 +256,9 @@ Mỗi dòng là một session mới (theo quy tắc 4 trong CLAUDE.md). Cuối m
 | P0-2 | Cổng thanh toán DEMO offline | P0 | [x] |
 | P0-3 | MinIO cho hồ sơ y tế local | P0 | [x] |
 | P0-4 | Query cổng ngay khi return (VNPay/MoMo), hướng dẫn Stripe CLI | P0/P2 | [ ] |
-| P1-1 | Form sửa hồ sơ + đổi mật khẩu | P1 | [ ] |
-| P1-2 | Hồ sơ sức khoẻ bệnh nhân (API + UI) | P1 | [ ] |
-| P1-3 | Avatar qua MinIO, bỏ Cloudinary | P1 | [ ] |
+| P1-1 | Form sửa hồ sơ + đổi mật khẩu | P1 | [x] |
+| P1-2 | Hồ sơ sức khoẻ bệnh nhân (API + UI) | P1 | [x] |
+| P1-3 | Avatar qua MinIO, bỏ Cloudinary | P1 | [x] |
 | P1-4 | Trang chủ + header nhận biết đăng nhập | P1 | [ ] |
 | P1-5 | Dashboard bác sĩ tự làm mới | P1 | [ ] |
 | P1-6 | Seed dữ liệu demo | P1 | [ ] |

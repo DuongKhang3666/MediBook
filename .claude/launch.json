@@ -6,6 +6,15 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "web", "exec", "next", "dev", "--port", "3200"],
+      "env": {
+        "NEXT_DIST_DIR": ".next-preview"
+      },
+      "port": 3200
     }
   ]
 }

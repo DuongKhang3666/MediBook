@@ -6,6 +6,7 @@ export * from './schemas/auth';
 export * from './schemas/catalog';
 export * from './schemas/common';
 export * from './schemas/payments';
+export * from './schemas/profile';
 export * from './schemas/records';
 export * from './schemas/notifications';
 export * from './schemas/schedule';

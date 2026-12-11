@@ -8,21 +8,31 @@ import {
   S3ServiceException,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Injectable } from '@nestjs/common';
-import { AppConfigService } from '../../config/app-config.service';
-import { ObjectStorage, type PresignedUrl, type StoredObject } from './object-storage';
+import { type AppConfigService } from '../../config/app-config.service';
+import {
+  AvatarStorage,
+  ObjectStorage,
+  type PresignedUrl,
+  type StoredObject,
+} from './object-storage';
 
-/** AWS S3, Cloudflare R2 (S3_ENDPOINT) or MinIO in dev (S3_FORCE_PATH_STYLE). */
-@Injectable()
+const hasCredentials = (config: AppConfigService) =>
+  Boolean(config.get('S3_ACCESS_KEY_ID') && config.get('S3_SECRET_ACCESS_KEY'));
+
+/**
+ * AWS S3, Cloudflare R2 (S3_ENDPOINT) or MinIO in dev (S3_FORCE_PATH_STYLE). One instance per
+ * bucket; both buckets share the endpoint and credentials.
+ */
 export class S3ObjectStorage extends ObjectStorage {
   readonly configured: boolean;
-  private readonly bucket: string;
   private clientInstance: S3Client | null = null;
 
-  constructor(private readonly config: AppConfigService) {
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly bucket: string,
+  ) {
     super();
-    this.configured = Boolean(config.get('S3_ACCESS_KEY_ID') && config.get('S3_SECRET_ACCESS_KEY'));
-    this.bucket = config.get('S3_BUCKET');
+    this.configured = hasCredentials(config);
   }
 
   /** Created on first use, so an unconfigured dev or test environment never touches the SDK. */
@@ -83,5 +93,41 @@ export class S3ObjectStorage extends ObjectStorage {
 
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+}
+
+/** Public-read avatar bucket (S3_AVATAR_BUCKET), served from S3_AVATAR_PUBLIC_URL. */
+export class S3AvatarStorage extends AvatarStorage {
+  readonly configured: boolean;
+  private readonly store: S3ObjectStorage;
+  private readonly baseUrl: string;
+
+  constructor(config: AppConfigService) {
+    super();
+    this.store = new S3ObjectStorage(config, config.get('S3_AVATAR_BUCKET'));
+    this.baseUrl = (config.get('S3_AVATAR_PUBLIC_URL') ?? '').replace(/\/+$/, '');
+    this.configured = this.store.configured && this.baseUrl !== '';
+  }
+
+  publicUrl(key: string): string {
+    return `${this.baseUrl}/${key}`;
+  }
+
+  keyFromUrl(url: string): string | null {
+    const prefix = `${this.baseUrl}/`;
+    return this.baseUrl !== '' && url.startsWith(prefix) ? url.slice(prefix.length) : null;
+  }
+
+  presignPut(key: string, mimeType: string, sizeBytes: number, ttl: number) {
+    return this.store.presignPut(key, mimeType, sizeBytes, ttl);
+  }
+  presignGet(key: string, ttl: number, fileName?: string) {
+    return this.store.presignGet(key, ttl, fileName);
+  }
+  head(key: string) {
+    return this.store.head(key);
+  }
+  delete(key: string) {
+    return this.store.delete(key);
   }
 }

@@ -70,7 +70,8 @@ export type AuthResponse = z.infer<typeof authResponseSchema>;
 export const updateMeSchema = z
   .object({
     fullName: fullNameSchema,
-    phone: phoneSchema.nullable(),
+    // null or "" (an emptied form field) removes the number.
+    phone: z.preprocess((v) => (v === '' ? null : v), phoneSchema.nullable()),
   })
   .partial();
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;

@@ -1,25 +1,29 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   type AuthUser,
   type ChangePasswordInput,
   ErrorCode,
   type UpdateMeInput,
 } from '@medibook/shared';
-import { UserTokenType } from '@prisma/client';
+import { Role, UserTokenType } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { RateLimiterService } from '../../common/rate-limit/rate-limiter.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
-import { toAuthUser } from './user.mapper';
+import { DoctorsService } from '../doctors/doctors.service';
+import { invalidateDoctorList, toAuthUser } from './user.mapper';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
     private readonly rateLimiter: RateLimiterService,
+    private readonly doctors: DoctorsService,
   ) {}
 
   async getMe(userId: string): Promise<AuthUser> {
@@ -33,6 +37,9 @@ export class UsersService {
       where: { id: userId },
       data: { fullName: input.fullName, phone: input.phone },
     });
+    if (user.role === Role.DOCTOR && input.fullName !== undefined) {
+      await invalidateDoctorList(this.doctors, this.logger);
+    }
     return toAuthUser(user);
   }
 
