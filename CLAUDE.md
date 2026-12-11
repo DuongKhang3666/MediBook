@@ -178,3 +178,6 @@ pnpm --filter web test:e2e
     - **Chỉ hỗ trợ triển khai VPS.** Vercel + Railway để API nhận request qua 2 đường có số proxy khác nhau, `TRUST_PROXY` không đúng cho cả hai (giả IP vượt rate limit login). Hướng sửa ghi trong DEPLOY.md.
     - Seed production chỉ qua SSH tunnel; mật khẩu Postgres dạng hex.
   - Chưa làm (cần người dùng): deploy thật lên VPS + domain, GIF demo cho README, đối chiếu tài liệu MoMo trước khi bật MoMo thật. Socket.IO chưa có rate limit; job `repair-events` chưa retry job sự kiện đã fail hết lượt.
+- [ ] Sau Phase 7: hoàn thiện cho demo local (chưa có VPS). **Kế hoạch và bảng theo dõi ở [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md)**: mỗi session chọn một nhóm việc ở mục 4 của file đó.
+  - Session 1: README có hướng dẫn pnpm cho Windows; pnpm 10.15.0 đã ở PATH, `pnpm lint/typecheck/test/dev` chạy qua Turbo; `apps/api/.env.example` mặc định trỏ MinIO local, R2 để trong comment.
+  - `minio/minio` và `minio/mc` không còn trên Docker Hub: compose dùng `pgsty/minio` + `pgsty/mc`. CORS mặc định đủ cho upload từ `localhost:3000`.

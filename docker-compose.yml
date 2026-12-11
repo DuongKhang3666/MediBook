@@ -40,7 +40,7 @@ services:
 
   # S3-compatible private bucket for medical records in dev (SYSTEM_DESIGN 11). Console: :9001.
   minio:
-    image: minio/minio
+    image: pgsty/minio
     command: ['server', '/data', '--console-address', ':9001']
     environment:
       MINIO_ROOT_USER: medibook
@@ -58,7 +58,7 @@ services:
 
   # Creates the private bucket once MinIO is up.
   minio-init:
-    image: minio/mc
+    image: pgsty/mc
     depends_on:
       minio: { condition: service_healthy }
     entrypoint: >

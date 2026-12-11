@@ -102,6 +102,8 @@ MediBook/
 
 **Yêu cầu:** Node.js >= 22, Docker, pnpm (qua Corepack).
 
+> **Windows:** Turbo cần file `pnpm` nằm trong PATH, `corepack pnpm …` là chưa đủ. Chạy `npm install -g pnpm@10.15.0`, hoặc `corepack enable pnpm` trong PowerShell mở bằng quyền Administrator.
+
 ```bash
 corepack enable
 pnpm install
