@@ -9,11 +9,12 @@ import { Avatar } from '@/features/catalog/components/doctor-card';
 import { formatDateTime, formatVnd } from '@/lib/format';
 import { appointmentKeys, appointmentsApi } from '../api/appointments-api';
 import { formatCountdown, useCountdown } from '../hooks/use-countdown';
+import { ProviderPicker } from '@/features/payments/components/provider-picker';
 import { StatusBadge } from './status-badge';
 
 /**
  * Checkout for a held appointment (SYSTEM_DESIGN 13.3): summary, a clock-skew corrected countdown,
- * and release. Payment provider buttons arrive in Phase 4.
+ * gateway choice and release.
  */
 export function Checkout({ appointmentId }: { appointmentId: string }) {
   const router = useRouter();
@@ -92,9 +93,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           <p aria-live="polite" className="sr-only">
             {left > 0 && left <= 60_000 ? 'Còn dưới 1 phút để thanh toán' : ''}
           </p>
-          <div className="rounded-lg border border-dashed border-amber-300 bg-white p-4 text-sm text-slate-600">
-            Thanh toán trực tuyến (VNPay, MoMo, thẻ quốc tế) sẽ có ở bước tiếp theo.
-          </div>
+          <ProviderPicker appointmentId={a.id} disabled={left <= 30_000} />
           {release.isError ? (
             <p role="alert" className="text-sm text-red-600">
               {describeError(release.error)}

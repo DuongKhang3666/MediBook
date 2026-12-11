@@ -3,6 +3,8 @@ import {
   type AppointmentUpdatedPayload,
   bookingRoom,
   type DoctorAppointmentPayload,
+  type NotificationNewPayload,
+  type PaymentUpdatedPayload,
   type SlotBookedPayload,
   type SlotHeldPayload,
   type SlotReleasedPayload,
@@ -91,6 +93,16 @@ export class RealtimeEmitter {
   /** To the patient (User.id). */
   appointmentUpdated(userId: string, payload: AppointmentUpdatedPayload): void {
     this.safeEmit(this.notifications, userRoom(userId), SocketEvent.APPOINTMENT_UPDATED, payload);
+  }
+
+  /** To the patient (User.id), after a payment status change committed (payments module). */
+  /** A persisted in-app notification (Phase 5). */
+  notificationNew(userId: string, payload: NotificationNewPayload): void {
+    this.safeEmit(this.notifications, userRoom(userId), SocketEvent.NOTIFICATION_NEW, payload);
+  }
+
+  paymentUpdated(userId: string, payload: PaymentUpdatedPayload): void {
+    this.safeEmit(this.notifications, userRoom(userId), SocketEvent.PAYMENT_UPDATED, payload);
   }
 
   /** To the doctor (DoctorProfile.id). */

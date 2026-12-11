@@ -114,7 +114,8 @@ export async function createTestApp(): Promise<TestContext> {
     .overrideProvider(EmailQueueService)
     .useValue(new CapturingEmailQueue())
     .compile();
-  const app = moduleRef.createNestApplication();
+  // Same as main.ts: keep req.rawBody for webhook signature checks.
+  const app = moduleRef.createNestApplication({ rawBody: true });
   setupApp(app);
   await app.init();
   return {

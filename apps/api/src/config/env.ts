@@ -13,6 +13,11 @@ export const envSchema = z.object({
   DATABASE_URL: z.string().startsWith('postgres'),
   REDIS_URL: z.string().startsWith('redis'),
   CLINIC_TIMEZONE: z.string().default('Asia/Ho_Chi_Minh'),
+  /** Shown in appointment emails and the calendar file. */
+  CLINIC_ADDRESS: z
+    .string()
+    .min(1)
+    .default('Phòng khám MediBook, 123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh'),
   BOOKING_HOLD_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   BOOKING_HOLD_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(120),
   BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(30),
@@ -40,6 +45,8 @@ export const envSchema = z.object({
   MOMO_SECRET_KEY: optional,
   MOMO_ENDPOINT: z.url().default('https://test-payment.momo.vn'),
   MOMO_REDIRECT_URL: z.url().default('http://localhost:3000/booking/result'),
+  // Public URL of POST /api/v1/payments/momo/ipn; MoMo is available only when it is set.
+  MOMO_IPN_URL: optional.pipe(z.url().optional()),
 
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,

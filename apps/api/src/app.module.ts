@@ -18,6 +18,8 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SpecialtiesModule } from './modules/specialties/specialties.module';
 import { HealthModule } from './modules/health/health.module';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module';
+import { PaymentsModule } from './modules/payments/payments.module';
+import { PaymentsWorkerModule } from './modules/payments/payments-worker.module';
 import { RealtimeEmitterModule, RealtimeGatewaysModule } from './modules/realtime/realtime.module';
 import { SlotsModule } from './modules/slots/slots.module';
 import { SlotsWorkerModule } from './modules/slots/slots-worker.module';
@@ -47,6 +49,8 @@ import { UsersModule } from './modules/users/users.module';
     AppointmentsModule,
     RealtimeGatewaysModule,
     ConditionalModule.registerWhen(SlotsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
+    PaymentsModule,
+    ConditionalModule.registerWhen(PaymentsWorkerModule, (env) => env.RUN_WORKER_IN_API === 'true'),
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

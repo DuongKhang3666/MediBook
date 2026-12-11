@@ -7,6 +7,7 @@ import { redisOptionsFromUrl } from './redis-connection';
 const queues = [
   BullModule.registerQueue({ name: QueueName.NOTIFICATION }),
   BullModule.registerQueue({ name: QueueName.BOOKING }),
+  BullModule.registerQueue({ name: QueueName.PAYMENT }),
 ];
 
 /** BullMQ root connection + queue registrations, shared by the API and the worker. */

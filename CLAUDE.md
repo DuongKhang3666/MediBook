@@ -133,4 +133,16 @@ pnpm --filter web test:e2e
     - Phase 5: nhắc lịch, `notification:new`, email xác nhận, no-show.
     - Phase 7: rate limit cho `POST /appointments/hold`.
     - Mã lỗi khi vượt số room socket dùng tạm `TOO_MANY_REQUESTS`.
-- [ ] Phase 4: Thanh toán
+- [x] Phase 4: Thanh toán (2026-12-11)
+  - API `modules/payments` (payment-integration): Strategy adapter VNPay (HMAC-SHA512), MoMo (HMAC-SHA256), Stripe (PaymentIntent + Payment Element, `rawBody` + `constructEvent`). `PaymentSettlementService` là nơi duy nhất đổi trạng thái từ kết quả cổng; idempotent bằng `WebhookEvent` + `Payment FOR UPDATE`. Queue `payment`: `process-refund` (`refund-{id}`), `reconcile-payments` mỗi 10 phút.
+  - Contract `schemas/payments.ts`; mã lỗi `APPOINTMENT_NOT_PAYABLE` (409), `PAYMENT_PROVIDER_UNAVAILABLE` (422 khi cổng chưa cấu hình, 503 khi cổng lỗi). `txnRef` = `MB` + base36 thời gian + ngẫu nhiên.
+  - Web: chọn cổng (`ProviderPicker`, khoá khi hold còn < 30s), form Stripe, trang `/booking/result` (verify chữ ký return chỉ để hiển thị, poll 2s trong 60s + socket `payment:updated`, thông báo theo `failureReason`).
+  - Quyết định sau review (chi tiết ở SYSTEM_DESIGN 8.3–8.6, 9.1):
+    - Xác nhận muộn kiểm tra trùng giờ dưới advisory lock bệnh nhân → hoàn tiền `APPOINTMENT_OVERLAP`. Thứ tự khoá: advisory lock bệnh nhân → Payment → Appointment → Slot.
+    - Refund: 10 lần thử, backoff từ 60s, luôn query trước; lỗi `UNRECOVERABLE:` dừng ngay; reconcile requeue refund `failed`. Stripe refund `pending` vẫn là `REFUND_PENDING`; `refund.failed` / refund từ dashboard → log `[ADMIN ACTION REQUIRED]`.
+    - Callback sai chữ ký chỉ lưu whitelist trường + IP; rate limit 120/phút/(IP+cổng). Reconcile có ngân sách (5 lỗi cổng liên tiếp hoặc 2 phút). Huỷ PI Stripe hết hạn theo lô 25, đánh dấu `STRIPE_CANCELED`.
+    - Không "thay thế" payment cũ khi tạo payment mới; trả hai lần thì tự hoàn payment sau (`DUPLICATE_PAYMENT`). Hoàn một phần khi đang `REFUND_PENDING` chuyển Admin.
+    - Publishable key Stripe để ở FE; PaymentIntent `allow_redirects: 'never'`.
+  - Đề xuất schema hoãn lại: `refundRequestedAmount`, `lastReconciledAt`, `refundReason`, `providerRefundId` trên Payment.
+  - **Trước khi chạy MoMo thật:** chưa đối chiếu được tài liệu MoMo (chứng chỉ trang docs sai tên miền); thứ tự trường ký lấy từ code mẫu chính thức trên GitHub.
+  - Commit này kèm nền móng Phase 5 mà payments phụ thuộc (domain event `notification`, module notifications, template email); Phase 5 chưa xong.

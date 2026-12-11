@@ -2,11 +2,19 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 import { AppConfigService } from '../../config/app-config.service';
 
+export interface MailAttachment {
+  filename: string;
+  /** UTF-8 text content (e.g. an .ics file). */
+  content: string;
+  contentType: string;
+}
+
 export interface OutgoingMail {
   to: string;
   subject: string;
   html: string;
   text: string;
+  attachments?: MailAttachment[];
 }
 
 /** Transport abstraction: SMTP (Mailpit in dev) or Resend (SYSTEM_DESIGN 9.3, 17.4). */
@@ -47,7 +55,19 @@ export class ResendMailSender extends MailSender {
         Authorization: `Bearer ${this.config.get('RESEND_API_KEY') ?? ''}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from: this.config.get('MAIL_FROM'), ...mail }),
+      body: JSON.stringify({
+        from: this.config.get('MAIL_FROM'),
+        to: mail.to,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        // Resend takes base64 content.
+        attachments: mail.attachments?.map((a) => ({
+          filename: a.filename,
+          content: Buffer.from(a.content, 'utf8').toString('base64'),
+          content_type: a.contentType,
+        })),
+      }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {

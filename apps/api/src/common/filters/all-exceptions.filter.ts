@@ -33,9 +33,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const requestId = req.header(REQUEST_ID_HEADER);
 
     const { status, body } = this.toBody(exception);
+    // req.path, not req.url: gateway callbacks carry signatures in the query string.
     if (status >= 500) {
       this.logger.error(
-        `${req.method} ${req.url} -> ${status} [${requestId ?? '-'}]`,
+        `${req.method} ${req.path} -> ${status} [${requestId ?? '-'}]`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }

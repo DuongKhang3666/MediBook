@@ -788,6 +788,9 @@ stateDiagram-v2
 | `PENDING` | `EXPIRED` | Hold hết hạn mà chưa có kết quả |
 | `SUCCEEDED` | `REFUND_PENDING` | Huỷ lịch đủ điều kiện hoàn, hoặc conflict |
 | `REFUND_PENDING` | `REFUNDED` | API hoàn tiền của cổng trả thành công |
+| `EXPIRED` / `FAILED` | `SUCCEEDED` hoặc `REFUND_PENDING` | Cổng báo thành công muộn (tiền đã bị trừ): đi qua `confirmInTx` như IPN bình thường; slot mất hoặc giờ khám đã qua thì hoàn tiền |
+
+`failureReason` lưu cả lý do hoàn tiền: `SLOT_CONFLICT`, `SLOT_IN_PAST`, `DUPLICATE_PAYMENT` (lần trả thứ hai cho cùng lịch), `CREATE_FAILED`, hoặc mã của cổng như `VNPAY_{rc}/{ts}`.
 
 ### 6.9 Luồng đầy đủ: đặt lịch và thanh toán VNPay
 
@@ -915,7 +918,7 @@ interface PaymentProviderAdapter {
 | IPN | `GET /payments/vnpay/ipn`: verify chữ ký → tìm payment theo `vnp_TxnRef` → so `vnp_Amount` → kiểm tra đã xử lý chưa → nếu `vnp_ResponseCode == '00' && vnp_TransactionStatus == '00'` thì `confirmAppointment`, ngược lại đánh dấu `FAILED` |
 | Phản hồi IPN | JSON `{ RspCode, Message }`: `00` thành công · `01` không tìm thấy đơn · `02` đơn đã xác nhận · `04` sai số tiền · `97` sai chữ ký · `99` lỗi khác |
 | Return URL | Trỏ về FE `/booking/result`. FE gọi `GET /payments/vnpay/verify-return` để API verify chữ ký và trả trạng thái **lấy từ DB**. Bước này không đổi trạng thái |
-| Đối soát | Job `reconcile-payments` (10 phút/lần) gọi API `querydr` cho các payment `PENDING` quá 15 phút |
+| Đối soát | Job `reconcile-payments` (10 phút/lần): `querydr` cho payment `PENDING` quá 15 phút **và** payment `EXPIRED` trong 30 phút sau khi hết hạn (IPN thất lạc của lần trả sát giờ). Job này cũng expire các hold quá `holdExpiresAt + GRACE` mà job `expire-hold` bị thất lạc, và enqueue lại refund `REFUND_PENDING` bị kẹt. Kết quả đi qua cùng hàm `settle()` với IPN |
 | Hoàn tiền | API `refund` (`vnp_Command=refund`) |
 | Dev local | IPN URL phải public: dùng `cloudflared tunnel` hoặc `ngrok` trỏ về API và khai báo URL này trong trang merchant sandbox |
 
@@ -924,12 +927,16 @@ interface PaymentProviderAdapter {
 - Tạo giao dịch: `POST {MOMO_ENDPOINT}/v2/gateway/api/create`, `requestType=captureWallet` (hoặc `payWithMethod`), ký **HMAC-SHA256** chuỗi `accessKey=…&amount=…&extraData=…&ipnUrl=…&orderId=…&orderInfo=…&partnerCode=…&redirectUrl=…&requestId=…&requestType=…`.
 - IPN: `POST /payments/momo/ipn` (JSON) → verify chữ ký → `resultCode === 0` nghĩa là thành công → trả **HTTP 204**.
 - Đối soát: API query trạng thái giao dịch. Hoàn tiền: API refund.
+- **Chưa đối chiếu được tài liệu MoMo chính thức** (chứng chỉ trang docs sai tên miền). Thứ tự trường ký lấy từ code mẫu chính thức trên GitHub của MoMo; phải kiểm tra lại trước khi chạy thật.
 
 ### 8.4 Stripe test mode
 
 - Dùng **PaymentIntent + Payment Element**, không dùng Checkout Session, vì `expires_at` của Checkout tối thiểu 30 phút, dài hơn thời gian hold 10 phút. Khi hold hết hạn thì `cancel` PaymentIntent.
 - VND là zero-decimal currency, nên `amount` truyền nguyên số.
-- Webhook `POST /payments/stripe/webhook`: verify bằng `stripe.webhooks.constructEvent(rawBody, sig, secret)`. NestJS cần `NestFactory.create(AppModule, { rawBody: true })`. Sự kiện cần xử lý: `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`.
+- Webhook `POST /payments/stripe/webhook`: verify bằng `stripe.webhooks.constructEvent(rawBody, sig, secret)`. NestJS cần `NestFactory.create(AppModule, { rawBody: true })`. Sự kiện cần đăng ký: `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.refund.updated`.
+- PaymentIntent tạo với `automatic_payment_methods.allow_redirects = 'never'`. Publishable key nằm ở FE (`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`).
+- Refund Stripe trả `pending` thì Payment giữ `REFUND_PENDING`, chỉ coi là `REFUNDED` khi `succeeded`. `refund.failed` hoặc refund bị huỷ thì log `[ADMIN ACTION REQUIRED]`. Hoàn toàn phần từ dashboard Stripe (`charge.refunded`) được ghi nhận và log cho Admin.
+- Huỷ PaymentIntent: reconcile huỷ các PI của payment `EXPIRED` hoặc `FAILED` đã quá `expiresAt` (không giới hạn khung 45 phút), mỗi lượt tối đa 25 PI, đánh dấu `failureReason = STRIPE_CANCELED` để không huỷ lại.
 - Idempotency key theo `event.id` (bảng `WebhookEvent`).
 
 ### 8.5 Quy tắc bắt buộc cho mọi cổng
@@ -939,11 +946,17 @@ interface PaymentProviderAdapter {
 3. So số tiền với `Payment.amount`.
 4. Idempotent: `WebhookEvent @@unique([provider, eventKey])` kết hợp `SELECT … FOR UPDATE` trên payment.
 5. Mỗi lần bệnh nhân bấm "Thanh toán" tạo một `txnRef` mới (thử lại hoặc đổi cổng), nhưng chỉ một Payment được phép `SUCCEEDED` cho mỗi appointment. Nếu một payment khác cũng thành công (người dùng trả hai lần) thì tự hoàn payment sau.
-6. Không log nguyên payload có thông tin thẻ. VNPay/MoMo/Stripe không gửi số thẻ về, nhưng vẫn phải redact `vnp_SecureHash` và `signature`.
+6. Không log nguyên payload có thông tin thẻ. VNPay/MoMo/Stripe không gửi số thẻ về, nhưng vẫn phải redact `vnp_SecureHash` và `signature`. Exception filter chỉ log `req.path` (không có query string chứa chữ ký).
+7. Callback sai chữ ký: `WebhookEvent` chỉ lưu các trường trong whitelist cùng IP. Route callback giới hạn **120 request/phút theo IP + cổng**; VNPay vượt ngưỡng vẫn nhận HTTP 200 với `RspCode=99`, MoMo và Stripe nhận 429.
+8. **Xác nhận muộn có kiểm tra trùng giờ:** trước `confirmInTx`, dưới advisory lock của bệnh nhân (`hashtextextended('hold:'+patientId, 0)`), nếu bệnh nhân đã có lịch `CONFIRMED` khác chồng giờ thì không xác nhận mà hoàn tiền (`failureReason = APPOINTMENT_OVERLAP`). Thứ tự khoá đầy đủ: advisory lock bệnh nhân → Payment → Appointment → Slot.
+9. `failureReason` của Payment: `DUPLICATE_PAYMENT`, `SLOT_CONFLICT`, `SLOT_IN_PAST`, `APPOINTMENT_OVERLAP`, `EXPIRED`, `STRIPE_CANCELED`, cùng mã lỗi của cổng. FE hiển thị thông báo theo giá trị này.
+10. Không có cơ chế "thay thế" payment cũ: tạo payment mới không huỷ payment `PENDING` trước đó; nếu cả hai cùng thành công thì quy tắc 5 tự hoàn payment sau.
+11. Sau commit, settlement và refund phát domain event (`refund-requested`, `payment-refunded`) sang queue `notification` để gửi thông báo và email (mục 9.3).
 
 ### 8.6 Hoàn tiền
 
-- Job `process-refund` (queue `payment`, 5 lần thử, backoff lũy thừa) gọi `adapter.refund()`. Thành công thì `REFUNDED`, gửi email và notification. Thất bại sau 5 lần thì cảnh báo Admin để xử lý tay.
+- Job `process-refund` (queue `payment`, **10 lần thử, backoff lũy thừa từ 60 giây**) luôn **query trạng thái refund trước** rồi mới gọi `adapter.refund()`, để không hoàn hai lần. Thành công thì `REFUNDED`, gửi email và notification. Lỗi không thể thử lại có tiền tố `UNRECOVERABLE:` và dừng ngay. Hết lượt thử thì cảnh báo Admin; reconcile sẽ `retry` lại job refund đang `failed` của payment còn `REFUND_PENDING`.
+- Hoàn một phần khi payment đang `REFUND_PENDING` không tự xử lý mà chuyển Admin.
 - Hoàn tiền một phần đã được hỗ trợ sẵn qua `refundedAmount`, phòng khi chính sách đổi sau này.
 
 ---
@@ -957,11 +970,12 @@ interface PaymentProviderAdapter {
 | `booking` | `expire-hold` | Delay `HOLD_TTL + GRACE` sau khi hold | `expire-{apptId}` | Remove khi confirm hoặc cancel |
 | `booking` | `generate-slots` | Repeatable 00:10 hằng ngày | `generate-slots:{yyyyMMdd}` | Sinh tiếp tới N+30 ngày |
 | `booking` | `regenerate-doctor-slots` | Bác sĩ sửa lịch mẫu hoặc ngày nghỉ | `regen:{doctorId}:{ts}` | |
-| `booking` | `mark-no-show` | Delay tới `endAt + 30'` | `noshow:{apptId}` | |
-| `notification` | `reminder` | Delay tới `startAt - 24h` và `startAt - 2h` | `reminder-24h:{apptId}`, `reminder-2h:{apptId}` | Bỏ qua nếu thời điểm đã qua |
+| `booking` | `mark-no-show` | Delay tới `endAt + 30'` | `noshow-{apptId}` | |
+| `notification` | `reminder` | Delay tới `startAt - 24h` và `startAt - 2h` | `reminder:24h:{apptId}`, `reminder:2h:{apptId}` | Bỏ qua nếu thời điểm đã qua |
 | `notification` | `send-email` | Mọi sự kiện cần email | `email:{type}:{entityId}` | Retry 5 lần |
-| `payment` | `reconcile-payments` | Repeatable mỗi 10 phút | — | Query trạng thái payment `PENDING` cũ |
-| `payment` | `process-refund` | Huỷ đủ điều kiện hoặc conflict | `refund:{paymentId}` | |
+| `payment` | `reconcile-payments` | Repeatable mỗi 10 phút | — | Query payment `PENDING` cũ, dọn hold `PENDING_PAYMENT` quá `holdExpiresAt + GRACE`, huỷ PI Stripe, requeue refund. Ngân sách: dừng lượt khi 5 lỗi cổng liên tiếp hoặc quá 2 phút |
+| `payment` | `process-refund` | Huỷ đủ điều kiện hoặc conflict | `refund-{paymentId}` | 10 lần thử, backoff từ 60s; luôn query trước. Worker `payment` concurrency 4 |
+| `notification` | `domain-event` | Module nghiệp vụ publish sau commit | `event:{event}:{id}` | Fan-out: notification in-app, socket `notification:new`, email, job nhắc lịch |
 
 > **Ràng buộc của BullMQ 5 với `jobId` tuỳ chỉnh:** không được là số nguyên, và nếu chứa `:` thì phải tách được đúng **3 phần**. Vì vậy `email:{type}:{entityId}` hợp lệ, còn `expire:{apptId}`, `noshow:{apptId}`, `refund:{paymentId}`, `generate-slots:{yyyyMMdd}` sẽ bị từ chối. Dùng helper `jobId()` trong `apps/api/src/infra/queue/queue.constants.ts`: 2 phần được nối bằng `-` (ví dụ `expire-{apptId}`), 3 phần nối bằng `:`. Còn `regen:{doctorId}:{ts}` thì đã đủ 3 phần.
 

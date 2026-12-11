@@ -5,7 +5,9 @@ import { setupApp } from './app.setup';
 import { AppConfigService } from './config/app-config.service';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  // rawBody: Stripe webhook signatures are verified on the exact request bytes (req.rawBody);
+  // JSON parsing is unchanged for every other route.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   setupApp(app);
   const port = app.get(AppConfigService).get('PORT');
   await app.listen(port);

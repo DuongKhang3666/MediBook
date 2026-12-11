@@ -2,12 +2,14 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { type EmailTemplate, type EmailTemplateProps } from '@medibook/emails';
 import { Queue } from 'bullmq';
+import { type MailAttachment } from '../../infra/mail/mail-sender';
 import { jobId, NotificationJob, QueueName } from '../../infra/queue/queue.constants';
 
 export interface SendEmailJobData<T extends EmailTemplate = EmailTemplate> {
   template: T;
   to: string;
   props: EmailTemplateProps[T];
+  attachments?: MailAttachment[];
 }
 
 /**

@@ -4,10 +4,34 @@ import { type DefaultJobOptions } from 'bullmq';
 export const QueueName = {
   NOTIFICATION: 'notification',
   BOOKING: 'booking',
+  PAYMENT: 'payment',
 } as const;
+
+export const PaymentJob = {
+  /** Repeatable every 10 minutes: query the gateway for stale payments, sweep lost hold expiries. */
+  RECONCILE_PAYMENTS: 'reconcile-payments',
+  /** Calls the gateway refund API for a REFUND_PENDING payment. */
+  PROCESS_REFUND: 'process-refund',
+} as const;
+
+export interface ProcessRefundJobData {
+  paymentId: string;
+  /** VND to refund. */
+  amount: number;
+  reason: string;
+}
+
+/** `refund-{paymentId}` (SYSTEM_DESIGN 9.1 lists `refund:{paymentId}`; 2-part ids use "-"). */
+export function refundJobId(paymentId: string): string {
+  return jobId('refund', paymentId);
+}
 
 export const NotificationJob = {
   SEND_EMAIL: 'send-email',
+  /** A booking/payment fact that users must hear about; fan-out happens in the worker. */
+  DOMAIN_EVENT: 'domain-event',
+  /** Delayed to startAt - 24h / - 2h (SYSTEM_DESIGN 9.1). */
+  REMINDER: 'reminder',
 } as const;
 
 export const BookingJob = {

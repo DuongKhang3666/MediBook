@@ -8,11 +8,14 @@ import { Test } from '@nestjs/testing';
 import { type Queue } from 'bullmq';
 import { AppConfigModule } from '../src/config/config.module';
 import { MailSender, type OutgoingMail } from '../src/infra/mail/mail-sender';
+import { PrismaModule } from '../src/infra/prisma/prisma.module';
 import { QueueModule } from '../src/infra/queue/queue.module';
+import { RedisModule } from '../src/infra/redis/redis.module';
 import { QueueName } from '../src/infra/queue/queue.constants';
 import { EmailQueueService } from '../src/modules/notifications/email-queue.service';
 import { NotificationsModule } from '../src/modules/notifications/notifications.module';
 import { NotificationsWorkerModule } from '../src/modules/notifications/notifications-worker.module';
+import { RealtimeEmitterModule } from '../src/modules/realtime/realtime.module';
 
 class FakeMailSender extends MailSender {
   readonly sent: OutgoingMail[] = [];
@@ -29,7 +32,15 @@ describe('Notification queue (e2e)', () => {
   beforeAll(async () => {
     mail = new FakeMailSender();
     const moduleRef = await Test.createTestingModule({
-      imports: [AppConfigModule, QueueModule, NotificationsModule, NotificationsWorkerModule],
+      imports: [
+        AppConfigModule,
+        PrismaModule,
+        RedisModule,
+        RealtimeEmitterModule,
+        QueueModule,
+        NotificationsModule,
+        NotificationsWorkerModule,
+      ],
     })
       .overrideProvider(MailSender)
       .useValue(mail)
@@ -38,7 +49,7 @@ describe('Notification queue (e2e)', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   it('delivers a queued email once, even if enqueued twice with the same entity id', async () => {

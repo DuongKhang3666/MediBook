@@ -1,3 +1,4 @@
+import type { Notification } from './schemas/notifications';
 import { z } from 'zod';
 import { type AppointmentStatus, type PaymentStatus } from './enums';
 import { clinicDateSchema } from './schemas/common';
@@ -63,6 +64,8 @@ export interface AppointmentUpdatedPayload {
   appointmentId: string;
   status: AppointmentStatus;
 }
+/** `notification:new` carries the full notification (already persisted). */
+export type NotificationNewPayload = Notification;
 export interface PaymentUpdatedPayload {
   appointmentId: string;
   paymentId: string;

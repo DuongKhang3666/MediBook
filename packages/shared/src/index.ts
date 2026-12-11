@@ -4,6 +4,8 @@ export * from './schemas/appointments';
 export * from './schemas/auth';
 export * from './schemas/catalog';
 export * from './schemas/common';
+export * from './schemas/payments';
+export * from './schemas/notifications';
 export * from './schemas/schedule';
 export * from './schemas/slots';
 export * from './socket-events';

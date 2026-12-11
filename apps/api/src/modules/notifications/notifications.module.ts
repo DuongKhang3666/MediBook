@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
 import { EmailQueueService } from './email-queue.service';
+import { NotificationEventsProducer } from './notification-events';
+import { NotificationsController } from './notifications.controller';
+import { NotificationsService } from './notifications.service';
 
-/** Producers used by request handlers. Processors live in NotificationsWorkerModule. */
+/**
+ * Producers and the REST API, used by request handlers. Processors live in
+ * NotificationsWorkerModule. Other modules report facts through NotificationEventsProducer.
+ */
 @Module({
-  providers: [EmailQueueService],
-  exports: [EmailQueueService],
+  controllers: [NotificationsController],
+  providers: [EmailQueueService, NotificationsService, NotificationEventsProducer],
+  exports: [EmailQueueService, NotificationsService, NotificationEventsProducer],
 })
 export class NotificationsModule {}

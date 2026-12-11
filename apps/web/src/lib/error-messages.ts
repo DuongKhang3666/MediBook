@@ -14,6 +14,10 @@ export const errorMessages: Record<ErrorCode, string> = {
 
   // Payment
   PAYMENT_ALREADY_SUCCEEDED: 'Lịch hẹn này đã được thanh toán thành công.',
+  APPOINTMENT_NOT_PAYABLE:
+    'Lịch hẹn này không còn chờ thanh toán. Có thể thời gian giữ chỗ đã hết.',
+  PAYMENT_PROVIDER_UNAVAILABLE:
+    'Cổng thanh toán này tạm thời chưa sẵn sàng. Vui lòng chọn cổng khác.',
   PAYMENT_AMOUNT_MISMATCH:
     'Số tiền thanh toán không khớp với hóa đơn. Vui lòng liên hệ phòng khám.',
 

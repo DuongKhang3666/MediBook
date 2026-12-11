@@ -4,6 +4,7 @@ import type { Role } from '@medibook/shared';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useAuth } from '../auth-provider';
 import { ROLE_LABEL } from '../role-home';
 import { EmailVerificationBanner } from './email-verification-banner';
@@ -13,6 +14,12 @@ export interface NavItem {
   href: string;
   label: string;
 }
+
+const NOTIFICATIONS_PATH: Record<Role, string> = {
+  PATIENT: '/me/notifications',
+  DOCTOR: '/doctor/notifications',
+  ADMIN: '/admin/notifications',
+};
 
 /** Signed-in layout shared by the patient, doctor and admin areas. */
 export function AppShell({
@@ -73,6 +80,7 @@ function ShellHeader({ nav }: { nav: readonly NavItem[] }) {
           })}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-sm">
+          {user ? <NotificationBell href={NOTIFICATIONS_PATH[user.role]} /> : null}
           {user ? (
             <span className="hidden text-slate-600 sm:inline">
               {user.fullName} · <span className="text-slate-400">{ROLE_LABEL[user.role]}</span>
