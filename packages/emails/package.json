@@ -23,13 +23,13 @@
   },
   "dependencies": {
     "@react-email/components": "^1.0.12",
-    "@react-email/render": "^2.3.1",
+    "@react-email/render": "^2.3.2",
     "react": "^19.1.10"
   },
   "devDependencies": {
     "@medibook/eslint-config": "workspace:*",
     "@medibook/tsconfig": "workspace:*",
-    "@types/react": "^19.1.0",
+    "@types/react": "^19.3.4",
     "eslint": "^9.39.5",
     "typescript": "~5.9.3",
     "vitest": "^3.2.7"
